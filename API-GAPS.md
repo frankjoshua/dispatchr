@@ -103,3 +103,30 @@ workaround in place. Each item is a proposal for rostr; dispatchr works around i
 - **Workaround:** settings stay in the browser; ⚙ → Badges… exports and imports badge rules as JSON.
   Model-character assignments use the same browser-only fallback, explicitly approved for this
   feature, until rostr provides per-principal preferences.
+
+## 8. Agents that run outside herdr cannot be shown (T3 Code threads)
+
+- **What:** rostr knows only agents in herdr panes, and its API speaks herdr's words: events carry
+  `pane_id` and `herdr_name`, an agent's `kind` is one of four programs and its `launcher` is always
+  `herdr`. Agents that run elsewhere, such as threads in [T3 Code](https://github.com/pingdotgg/t3code),
+  are invisible to it.
+- **Why:** an observer shows every agent a person runs, whatever hosts it: a new T3 thread as a new
+  unit, gone when the thread is settled, archived or deleted, and opening that thread on a double tap.
+- **Shape wanted:** rostr watches each kind of host through an adapter on the computer (T3 Code through
+  the MCP endpoint it offers outside programs), and the API names nothing host-specific:
+
+  ```yaml
+  Node:
+    host: { type: string }               # the system this computer's agents run in: herdr, t3code, …
+  Agent:
+    kind: string                         # an open id (claude, codex, omp, opencode, …); `launcher` goes away
+    links: { web: … }                    # on a T3 agent: its thread in T3's web app
+  ChannelSummary:
+    label: string | null                 # §1, for a pane and a thread alike
+  Event.data:
+    instance_id: string                  # where `pane_id` was
+  ```
+
+  `agent_retired` gains the reasons `settled`, `archived` and `deleted`; `agent_restored` brings back the
+  agent of a thread that was reopened.
+- **Workaround:** none. T3 Code threads do not show; dispatchr never talks to T3 itself.
