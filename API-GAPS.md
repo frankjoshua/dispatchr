@@ -101,3 +101,16 @@ of an agent's work) are closed.
   agents older than the log).
 - **Workaround:** none. Such an agent shows its status without a time, and its place does not grow
   during that first stretch.
+
+## 11. A usage answer over the page size is refused, with no way to read on
+
+- **What:** `GET /v1/usage` answers 400 `bad_request` when the result would be more than 10000 rows,
+  and says to narrow the request. There is no next page, and the error has no code of its own.
+- **Why:** dispatchr shows each live agent's current session split by role, name and model. rostr can
+  filter by space, agent or node, but not by "live agents" or "current sessions" (§6), so the split of
+  every session there ever was, retired agents' too, has to be asked for; a fleet outgrows the page.
+- **Shape wanted:** paging (`limit` with a cursor to continue from), or a way to ask for the current
+  sessions only; and an error code of its own for the page limit, so a client can tell it from a
+  malformed request.
+- **Workaround:** when rostr refuses, dispatchr cuts the time range and adds the pieces up, since a row
+  is a sum of hourly buckets (`usage.ts`). It remembers the cuts, so a page load pays for them once.

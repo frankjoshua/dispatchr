@@ -68,11 +68,14 @@ describe('helpersOf', () => {
 
 describe('current session', () => {
   let rows: UsageRow[] = [];
+  /** How many rows this rostr serves at once, and how often it has refused an answer for being more. */
+  let page = Infinity, refused = 0;
   beforeAll(() => usage.start({
-    usage: async (q) => ({
-      from: q.from ?? '', to: '', by: q.by.split(','),
-      rows: rows.filter((r) => (!q.agent || r.agent_id === q.agent) && (!q.from || !r.hour || r.hour >= q.from)),
-    }),
+    usage: async (q) => {
+      const answer = rows.filter((r) => (!q.agent || r.agent_id === q.agent) && (!q.from || !r.hour || r.hour >= q.from) && (!q.to || !r.hour || r.hour < q.to));
+      if (answer.length > page) { refused += 1; return 'too-many'; }
+      return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: answer };
+    },
   }));
 
   /** Usage of agent `one` in `session`, in the hour `hoursAgo` before this one. */
@@ -115,5 +118,19 @@ describe('current session', () => {
 
   it('shows nothing for an agent without a session or usage', async () => {
     expect(await shown(null, [])).toBeUndefined();
+  });
+
+  it('reads usage that rostr serves only in pieces: every row once, and asked for in those pieces from then on', async () => {
+    const all = [spent('long', 1, 1), spent('long', 30 * 24, 2), spent('long', 90 * 24, 4), spent('long', 200 * 24, 8)];
+    page = 1;
+    try {
+      expect(await shown('long', all)).toEqual({ session: 'long', cost: 15 });
+      const cutting = refused;
+      expect(cutting).toBeGreaterThan(0);
+      expect(await shown('long', all)).toEqual({ session: 'long', cost: 15 });
+      expect(refused).toBe(cutting);
+    } finally {
+      page = Infinity;
+    }
   });
 });

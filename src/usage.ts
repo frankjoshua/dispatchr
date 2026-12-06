@@ -1,9 +1,12 @@
 import { store } from './store';
 import type { RostrEvent, TokenCounts, UsageFrame, UsagePage, UsageRole, UsageRow } from './types';
 
-/** How usage is read (api.ts implements it over HTTP; main.ts plugs it in). null: this rostr has no usage. */
+/**
+ * How usage is read (api.ts implements it over HTTP; main.ts plugs it in). null: this rostr has no usage.
+ * 'too-many': the answer would be more rows than rostr serves at once, and the request must be narrowed.
+ */
 export interface UsageSource {
-  usage(q: { from?: string; to?: string; agent?: string; by: string }): Promise<UsagePage | null>;
+  usage(q: { from?: string; to?: string; agent?: string; by: string }): Promise<UsagePage | 'too-many' | null>;
 }
 
 // Cost and tokens of each agent's current session, from GET /v1/usage, kept live by the stream's
@@ -19,6 +22,9 @@ const RECENT_MS = 7 * 86_400_000; // first look for an agent's newest session he
 const RESYNC_MS = 15_000; // after live frames, refetch the exact split this long after the first one
 const RATE_MS = 5 * 60_000; // the live counter's window
 const HOUR_MS = 3_600_000;
+const MONTH_MS = 30 * 86_400_000;
+
+type UsageQuery = { from: string; by: string; agent?: string };
 
 /** agent id → its session with the newest usage hour (ties: the greater session ref). */
 export function newestSessions(rows: UsageRow[]): Map<string, { session: string; hour: string }> {
@@ -84,6 +90,8 @@ class Usage {
   private changeListeners = new Set<() => void>();
   private frameListeners = new Set<(agentId: string, cost: number, tokens: number) => void>();
   private resyncTimer = 0;
+  /** A query's `by` → the times it is cut at so that each piece fits rostr's page: found once, then reused. */
+  private cuts = new Map<string, number[]>();
   private source: UsageSource | null = null;
   private get src(): UsageSource {
     if (!this.source) throw new Error('usage.start(source) has not run');
@@ -135,23 +143,23 @@ class Usage {
     try {
       const now = Date.now();
       const [recent, totals, crew] = await Promise.all([
-        this.src.usage({ from: new Date(now - RECENT_MS).toISOString(), by: 'agent,session,hour' }),
-        this.src.usage({ from: EPOCH, by: 'agent,session,role,name,model' }),
-        this.src.usage({ from: new Date(Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS).toISOString(), by: 'agent,role,name' }),
+        this.rows({ from: new Date(now - RECENT_MS).toISOString(), by: 'agent,session,hour' }),
+        this.rows({ from: EPOCH, by: 'agent,session,role,name,model' }),
+        this.rows({ from: new Date(Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS).toISOString(), by: 'agent,role,name' }),
       ]);
       if (!recent || !totals) {
         this.state = 'unavailable'; // a rostr without usage: recency rests on status changes alone
         this.changed();
         return;
       }
-      const newest = newestSessions(recent.rows);
+      const newest = newestSessions(recent);
       // Spending in an hour counts as activity then (to the hour; never later than now): it covers the
       // agents whose status herdr only guesses, which change status rarely or never. Live agents only:
       // the store keeps nothing about one that is gone.
-      for (const r of recent.rows) if (r.agent_id && r.hour && store.all.has(r.agent_id)) store.noteActive(r.agent_id, Math.min(now, Date.parse(r.hour) + HOUR_MS));
+      for (const r of recent) if (r.agent_id && r.hour && store.all.has(r.agent_id)) store.noteActive(r.agent_id, Math.min(now, Date.parse(r.hour) + HOUR_MS));
       // Every session each agent has usage for, over the whole retention.
       const known = new Map<string, Set<string>>();
-      for (const r of totals.rows) {
+      for (const r of totals) {
         if (!r.agent_id || !r.session) continue;
         const set = known.get(r.agent_id) ?? new Set<string>();
         set.add(r.session);
@@ -171,10 +179,10 @@ class Usage {
         const sessions = [...(known.get(id) ?? [])];
         const session = sessions.length === 1
           ? sessions[0]
-          : newestSessions((await this.src.usage({ agent: id, from: EPOCH, by: 'agent,session,hour' }))?.rows ?? []).get(id)?.session;
+          : newestSessions((await this.rows({ agent: id, from: EPOCH, by: 'agent,session,hour' })) ?? []).get(id)?.session;
         if (session) next.set(id, blank(session));
       }));
-      for (const r of totals.rows) {
+      for (const r of totals) {
         const u = r.agent_id ? next.get(r.agent_id) : undefined;
         if (!u || r.session !== u.session) continue;
         const tokens = tokensOf(r);
@@ -195,7 +203,7 @@ class Usage {
         u.models.set(model, ms);
       }
       this.agents = next;
-      this.helpers = helpersOf(crew?.rows ?? []);
+      this.helpers = helpersOf(crew ?? []);
       this.state = 'ready';
       if (this.watched) await this.loadHours(this.watched, false);
     } catch (err) {
@@ -204,14 +212,44 @@ class Usage {
     this.changed();
   }
 
+  /**
+   * Every row of a usage query from `from` to now. rostr refuses an answer over its page size and says
+   * to narrow the request (API-GAPS.md #11): the range is cut in time until each piece fits, and the
+   * pieces add up, since a row sums hourly buckets. null: this rostr has no usage.
+   */
+  private async rows(q: UsageQuery): Promise<UsageRow[] | null> {
+    const start = Date.parse(q.from);
+    // One agent's usage is never cut twice, so its cuts are not kept: nothing here outlives an agent.
+    const cuts = (q.agent ? undefined : this.cuts.get(q.by))?.filter((cut) => cut > start) ?? [];
+    const edges = [start, ...cuts];
+    const pieces = await Promise.all(edges.map((from, i) => this.piece(q, from, edges[i + 1], cuts)));
+    if (!q.agent) this.cuts.set(q.by, cuts.sort((a, b) => a - b));
+    return pieces.includes(null) ? null : pieces.flatMap((rows) => rows ?? []);
+  }
+
+  /** The rows of one stretch of time (`to` open: until now), cut further (into `cuts`) while rostr refuses it. */
+  private async piece(q: UsageQuery, from: number, to: number | undefined, cuts: number[]): Promise<UsageRow[] | null> {
+    const page = await this.src.usage({ ...q, from: new Date(from).toISOString(), to: to === undefined ? undefined : new Date(to).toISOString() });
+    if (page !== 'too-many') return page ? page.rows : null;
+    const end = to ?? Date.now();
+    if (end - from <= HOUR_MS) throw new Error('usage: a single hour is more than rostr serves at once');
+    // All of time is cut where the usage is: a month before its end, then twice as far back each time.
+    const at = from === 0 ? end - Math.max(MONTH_MS, Date.now() - end) : from + (end - from) / 2;
+    const cut = Math.min(end - HOUR_MS, Math.max(from + HOUR_MS, Math.floor(at / HOUR_MS) * HOUR_MS));
+    cuts.push(cut);
+    // One after the other: a refusal that narrowing does not cure ends after a few requests, not thousands.
+    const earlier = await this.piece(q, from, cut, cuts);
+    const later = await this.piece(q, cut, to, cuts);
+    return earlier && later ? [...earlier, ...later] : null;
+  }
+
   private async loadHours(agentId: string, notify = true) {
     const session = this.agents.get(agentId)?.session;
     const thisHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
     const hours = new Array<number>(24).fill(0);
     if (session) {
-      const page = await this.src.usage({ agent: agentId, from: new Date(thisHour - 23 * HOUR_MS).toISOString(), by: 'session,hour' })
-        .catch(() => null);
-      for (const r of page?.rows ?? []) {
+      const rows = await this.rows({ agent: agentId, from: new Date(thisHour - 23 * HOUR_MS).toISOString(), by: 'session,hour' }).catch(() => null);
+      for (const r of rows ?? []) {
         if (r.session !== session || !r.hour) continue;
         const i = 23 - Math.round((thisHour - Date.parse(r.hour)) / HOUR_MS);
         if (i >= 0 && i < 24) hours[i] += r.cost;
