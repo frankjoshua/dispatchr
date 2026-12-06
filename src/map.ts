@@ -380,7 +380,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     flight = null;
   }
 
+  // The viewer's hand on the map keeps it at full frame rate a moment longer (frame pacing, below).
+  let handAt = -Infinity;
+  const hand = () => { handAt = performance.now(); };
   cv.addEventListener('pointerdown', (e) => {
+    hand();
     cv.setPointerCapture(e.pointerId);
     const p = local(e);
     pointers.set(e.pointerId, p);
@@ -388,6 +392,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (pointers.size === 2) { pinch = pinchOf(); if (press) press.moved = true; }
   });
   cv.addEventListener('pointermove', (e) => {
+    hand();
     const p = local(e);
     if (e.pointerType === 'mouse' && !pointers.size) { hover = under(p.x, p.y, 0).id; cv.style.cursor = hover ? 'pointer' : 'grab'; }
     const prev = pointers.get(e.pointerId);
@@ -426,6 +431,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   cv.addEventListener('pointerleave', () => { hover = null; });
   cv.addEventListener('wheel', (e) => {
     e.preventDefault();
+    hand();
     const p = local(e);
     zoomAt(p.x, p.y, cam.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   }, { passive: false });
@@ -1702,10 +1708,26 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     f.roofC = pal().map.money;
   }
 
+  // Frame pacing: every frame redraws the whole map, so frames cost what the scene costs. At most 60 a
+  // second (a faster screen gets every second or third of its refreshes) while something moves that the
+  // eye follows: the camera, an effect, the viewer's hand in the last moments. Otherwise only the ambient
+  // life moves (walking, bobbing, twinkling): 30 a second. While the window is not in front, half of
+  // each: 30 and 15. Each limit is a little under its interval, as refreshes do not land exactly on it.
+  const FULL_MS = 1000 / 60 - 3, AMBIENT_MS = 1000 / 30 - 3, BEHIND_MS = 1000 / 15 - 3, HAND_MS = 2000;
+  /** Whether a unit's own effect (warp, flash, wave, roof) was still playing at the last frame drawn. */
+  let unitFxLive = false;
+  function lively(now: number): boolean {
+    if (now - handAt < HAND_MS || unitFxLive) return true;
+    if (floats.size || beams.size || rings.size || boots.size || embers.size) return true;
+    return Math.abs(cam.tx - cam.x) * cam.z > 0.3 || Math.abs(cam.ty - cam.y) * cam.z > 0.3 || Math.abs(cam.tz - cam.z) > 0.001 * cam.z;
+  }
+
   let last = performance.now();
   // Browsers stop frames for a hidden tab while events keep arriving: an effect queued then would replay when the tab is next shown.
   const animating = () => performance.now() - last < 1000;
   function frame(now: number) {
+    const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
+    if (now - last < pace) { requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     T += dt;
@@ -1717,11 +1739,13 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       litAt = now;
       updateLit();
     }
+    unitFxLive = false;
     for (const f of fx.values()) {
       f.warp = Math.max(0, f.warp - dt / 1.3);
       f.flash = Math.max(0, f.flash - dt / 1.6);
       f.wave = Math.max(0, f.wave - dt / 2.5);
       f.roof = Math.max(0, f.roof - dt / 1.4);
+      if (f.warp || f.flash || f.wave || f.roof) unitFxLive = true;
     }
     // Places ease toward their Stack.
     const ease = Math.min(1, dt * 2.5), clock = Date.now();

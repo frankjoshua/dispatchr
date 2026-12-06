@@ -25,6 +25,9 @@ export type StreamItem = { kind: 'event'; event: RostrEvent } | { kind: 'usage';
 export type Conn = 'loading' | 'live' | 'reconnecting' | 'error';
 
 const MAX_EVENTS = 5000;
+// The list is cut back to MAX_EVENTS once it is this much over: cutting at every event moves the whole
+// list each time, which over a long log on start-up is seconds of work.
+const EVENTS_SLACK = 1000;
 const REFRESH_DEBOUNCE_MS = 600;
 // last_seen_at moves on every node heartbeat without an event; a slow poll keeps "seen …" and the
 // heartbeat blink honest.
@@ -263,7 +266,7 @@ class Store {
   /** Keeps the event and the facts only the log carries (instance, status time, run); a retired agent's are dropped. */
   private record(e: RostrEvent) {
     this.events.push(e);
-    if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
+    if (this.events.length > MAX_EVENTS + EVENTS_SLACK) this.events.splice(0, this.events.length - MAX_EVENTS);
     const d = e.data;
     const id = e.agent_id;
     if (!id) return;
