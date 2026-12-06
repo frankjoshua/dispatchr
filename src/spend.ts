@@ -1,5 +1,7 @@
 import { basename, esc, money, pct, roleColor, tokens } from './format';
+import { hostLook, reports } from './hosts';
 import { store } from './store';
+import type { Agent } from './types';
 import { ROLES, usage, type Spend } from './usage';
 
 // Spend in the panels: the live counter in the top bar, the usage block of the unit card and the
@@ -58,12 +60,18 @@ function roleBar(roles: Map<string, Spend>, total: number): string {
   }).join('')}</div>`;
 }
 
+/** The host an agent runs in, once rostr has heard from its computer. */
+const hostOfAgent = (a: Agent | undefined) => (a ? store.allNodes.get(a.node_id)?.host : undefined);
+
 /** The unit card's usage block: cost of the current session, split by role and by model. */
 export function usageBlock(agentId: string): string {
   if (usage.state !== 'ready') return '';
+  const host = hostOfAgent(store.agents.get(agentId));
+  // Where spend is never reported it is unknown, which is not "nothing spent".
+  if (!reports(host, 'usage')) return `<div class="usage"><h3>SPEND · CURRENT SESSION</h3><p class="dim">${esc(hostLook(host).name)} does not report spend</p></div>`;
   const u = usage.agents.get(agentId);
   if (!u || (u.cost === 0 && u.tokens === 0)) {
-    // No usage rows: nothing spent yet, or a host that reports none (API-GAPS.md #9); the line is true of both.
+    // Nothing spent yet, or a kind of agent whose spend is not read: the line is true of both.
     return `<div class="usage"><h3>SPEND · CURRENT SESSION</h3><p class="dim">${u?.session ? 'no spend reported for this session' : 'no session with usage'}</p></div>`;
   }
   const roleRows = ROLES.filter((r) => u.roles.has(r)).map((r) => {
@@ -108,14 +116,21 @@ export function ledger(selected: string | null): string {
     }
   }
   const cell = (s: Spend | undefined) => `<td class="r">${s && s.cost > 0 ? short(s) : '<span class="dim">—</span>'}</td>`;
+  // Agents whose host reports no spend are listed, and said to be outside the totals.
+  const silent = rows.filter(({ a }) => !reports(hostOfAgent(a), 'usage'));
+  const silentIds = new Set(silent.map(({ a }) => a.id));
+  const silentHosts = [...new Set(silent.map(({ a }) => hostLook(hostOfAgent(a)).name))].join(', ');
+  const note = silent.length
+    ? `<p class="ledger-note">Not counted: ${silent.length} ${silent.length === 1 ? 'agent' : 'agents'} in ${esc(silentHosts)}, where spend is not reported.</p>`
+    : '';
   return `<div class="ledger-head">
       <b>${money(total.cost, total.complete)}</b><span>current sessions · ${tokens(total.tokens)} tok</span>
     </div>
-    <div class="ledger-roles">${ROLES.map((r) => `<span><i style="background:${roleColor(r)}"></i>${r}</span>`).join('')}</div>
+    <div class="ledger-roles">${ROLES.map((r) => `<span><i style="background:${roleColor(r)}"></i>${r}</span>`).join('')}</div>${note}
     <table class="mini ledger-t">
       <thead><tr><th>agent</th>${ROLES.map((r) => `<th class="r" title="${r}"><i class="sw" style="background:${roleColor(r)}"></i>${r.slice(0, 3)}</th>`).join('')}<th class="r">total</th></tr></thead>
       <tbody>${rows.map(({ a, u }) => `<tr data-id="${esc(a.id)}" data-k="${esc(a.id)}" tabindex="0" class="${a.id === selected ? 'sel' : ''}${u && u.cost > 0 ? '' : ' none'}">
-        <td class="nm" title="${esc(a.name)} · ${u ? pct(usage.share(a.id)) : '0%'} of spend">${esc(a.name)}</td>
+        <td class="nm" title="${esc(a.name)} · ${silentIds.has(a.id) ? 'spend not reported' : `${u ? pct(usage.share(a.id)) : '0%'} of spend`}">${esc(a.name)}</td>
         ${ROLES.map((r) => cell(u?.roles.get(r))).join('')}
         <td class="r m">${u && u.cost > 0 ? short(u) : '<span class="dim">—</span>'}</td></tr>`).join('')}</tbody>
     </table>

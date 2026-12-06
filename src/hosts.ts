@@ -33,6 +33,16 @@ export function hostVersion(host: NodeHost | null | undefined, versions: Record<
 /** Whether rostr starts and restarts agents there, as it does on a computer it has not heard from yet. */
 export const launches = (host: NodeHost | null | undefined) => !host || host.can.includes('launch');
 
+/** What rostr can learn of an agent's work on a host (`NodeHost.reads`). */
+export type Reading = 'usage' | 'model' | 'effort';
+
+/**
+ * Whether that host reports it, as a computer not heard from yet is taken to. Where it does not, that
+ * much is unknown of every agent there: never zero spend, never "no effort set". (A host that does may
+ * still run kinds of agent that report none.)
+ */
+export const reports = (host: NodeHost | null | undefined, what: Reading) => !host || host.reads.includes(what);
+
 /**
  * Where the agent runs, as rostr words it (a pane and its name, a thread's title); null while that is not
  * known. The map asks every frame: a plain loop, nothing allocated.

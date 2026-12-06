@@ -12,8 +12,9 @@ game. Use those names in code, docs and conversation.
 - Show only what rostr knows: agents, computers (nodes), spaces, channels, status, events, usage. Game
   mechanics (levels, goals, streaks, achievements, celebrations) are derived from that data, never
   invented or stored anywhere else.
-- Test against a throwaway rostr (`../rostr/test/harness/run --shell`), never against the live
-  server's write endpoints.
+- Test against a throwaway rostr, never against the live server's write endpoints. rostr's harness
+  (`../rostr/test/harness/run`) runs one, with made-up computers and agents, in containers without a
+  network: a browser cannot reach it, so run a scenario there and serve what its API answered.
 - This is open source: no hostnames, tokens or people in committed code, fixtures or screenshots.
 
 ## Direction

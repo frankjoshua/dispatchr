@@ -8,6 +8,11 @@ export interface NodeHost {
   type: string;
   /** What rostr can ask of it. Without `launch`, its agents are whatever runs there: rostr never starts one. */
   can: string[];
+  /**
+   * What rostr learns of an agent's work there: `usage`, `model`, `effort`. One it does not list is never
+   * reported from that host: its absence on an agent means unknown, not zero and not "none set".
+   */
+  reads: string[];
 }
 
 export interface RNode {

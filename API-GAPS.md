@@ -4,7 +4,8 @@ What dispatchr needs from [rostr](https://github.com/frankjoshua/rostr) that its
 there, also served by every rostr server at `GET /openapi.yaml`) does not offer yet, with the
 workaround in place. Each item is a proposal for rostr; dispatchr works around it until rostr ships it.
 A gap keeps its number, and leaves this list when rostr closes it: 1 (a display label for where an agent
-runs and for each channel) and 8 (agents outside herdr, such as T3 Code threads) are closed.
+runs and for each channel), 8 (agents outside herdr, such as T3 Code threads) and 9 (what a host reports
+of an agent's work) are closed.
 
 ## 2. No way to read the newest events first
 
@@ -86,18 +87,17 @@ runs and for each channel) and 8 (agents outside herdr, such as T3 Code threads)
   Model-character assignments use the same browser-only fallback, explicitly approved for this
   feature, until rostr provides per-principal preferences.
 
-## 9. Whether a host reports spend is not stated
+## 10. An adopted or restored agent's first status is not in the log
 
-- **What:** an agent without usage rows may have spent nothing yet, or run in a host that reports no
-  spend at all (T3 Code gives none per thread). `GET /v1/usage` and `Node.host` look the same for both.
-- **Why:** "nothing spent" and "not known" are different facts, and an observer should say which. The
-  same goes for effort, which T3 Code does not report either.
-- **Shape wanted:** beside `can` (what rostr can ask of the host), what rostr reads of the agents there:
-
-  ```yaml
-  NodeHost:
-    reads: [usage, model, effort]        # t3code: [model]
-  ```
-
-- **Workaround:** the unit card says "no spend reported for this session", which is true of both, and
-  shows an unreported effort as unknown.
+- **What:** an agent rostr starts gets `status_changed` (missing → idle …) when its instance appears.
+  One that is adopted or restored (`adopted`, `agent_restored`) is bound from the start and gets none:
+  the log has its first `inference_changed` but not its first status. Every agent of a host that starts
+  nothing (T3 Code) begins this way.
+- **Why:** dispatchr follows status through the log: a run, which is how tall the agent's place stands,
+  starts at the event that says working, and "working for 14 m" counts from it. A thread first seen at
+  work, or reopened, has neither until its status next changes.
+- **Shape wanted:** `status_changed {old: "missing", new, instance_id}` after `adopted` and
+  `agent_restored`, as a started agent gets (`status_since` on `AgentView`, §3, would cover it too, and
+  agents older than the log).
+- **Workaround:** none. Such an agent shows its status without a time, and its place does not grow
+  during that first stretch.

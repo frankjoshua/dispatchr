@@ -3,7 +3,7 @@ import {
   spaceColor, statusIcon, statusOf, wholeNameHtml, type LinkLook,
 } from './format';
 import { agentByRef, refOf } from './agent-ref';
-import { hostVersion, launches, runsIn } from './hosts';
+import { hostVersion, launches, reports, runsIn } from './hosts';
 import type { MapTap, MapView } from './map';
 import type { api } from './api';
 import { ledger, mountCounter, usageBlock } from './spend';
@@ -632,6 +632,16 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const node = store.nodes.get(a.node_id);
     // rostr starts and restarts agents only where the host lets it: elsewhere there is no policy to show.
     const policy = launches(node?.host);
+    // What a host never reports is said once, not shown as an unknown that the next report might fill.
+    const unreported = `<span class="dim">not reported by ${esc(host.name)}</span>`;
+    const model = reports(node?.host, 'model')
+      ? `<dt>observed model</dt><dd>${rawObservation(a.inference?.model?.id)}${observationSource(a.inference?.model)}</dd>
+          <dt>provider</dt><dd>${rawObservation(a.inference?.model?.provider)}</dd>`
+      : `<dt>model</dt><dd>${unreported}</dd>`;
+    const effort = reports(node?.host, 'effort')
+      ? `<dt>configured effort</dt><dd>${rawObservation(a.inference?.effort?.configured)}</dd>
+          <dt>reported effort</dt><dd>${rawObservation(a.inference?.effort?.level)}${observationSource(a.inference?.effort)}</dd>`
+      : `<dt>effort</dt><dd>${unreported}</dd>`;
     const scheduleCount = currentScheduleCounts().get(a.id) ?? 0;
     const channels = a.channels.map((c) =>
       `<li><i style="background:${channelColor(c.state)}"></i>${esc(c.type)}${c.label ? ` · ${esc(c.label)}` : ''}<small>${esc(c.state)} · ${esc(c.source)}</small></li>`).join('') || '<li class="empty">none</li>';
@@ -657,10 +667,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
           <dt>${esc(host.instance)}</dt><dd>${where ? `<code>${esc(where)}</code>` : '<span class="dim">not reported</span>'}</dd>
           <dt>computer</dt><dd>${esc(a.node_name)} <span style="color:${nodeStateOf(node?.state ?? a.node_state).c}">${esc(nodeStateOf(node?.state ?? a.node_state).label)}</span>${host.name ? ` · ${esc(host.name)}` : ''}</dd>
           <dt>session</dt><dd class="path" title="${esc(a.session_id ?? '')}">${a.session_id ? esc(basename(a.session_id)) : '<span class="dim">none recorded</span>'}</dd>
-          <dt>observed model</dt><dd>${rawObservation(a.inference?.model?.id)}${observationSource(a.inference?.model)}</dd>
-          <dt>provider</dt><dd>${rawObservation(a.inference?.model?.provider)}</dd>
-          <dt>configured effort</dt><dd>${rawObservation(a.inference?.effort?.configured)}</dd>
-          <dt>reported effort</dt><dd>${rawObservation(a.inference?.effort?.level)}${observationSource(a.inference?.effort)}</dd>
+          ${model}
+          ${effort}
           <dt>profile</dt><dd><code>${esc(a.profile)}</code>${a.workspace_label ? ` · workspace ${esc(a.workspace_label)}` : ''}</dd>
           ${policy ? `<dt>policy</dt><dd>${a.enabled ? 'enabled' : 'disabled'} · ${a.resume ? 'resumes its session' : 'fresh start'} · ${a.relaunch_on_exit ? 'relaunches on exit' : 'stays down on exit'}</dd>` : ''}
           ${a.tags.length ? `<dt>tags</dt><dd>${a.tags.map((t) => `<code>${esc(t)}</code>`).join(' ')}</dd>` : ''}

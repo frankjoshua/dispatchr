@@ -45,10 +45,6 @@ Two ways to reach rostr, never both:
   the browser and no CORS is needed; other methods get 404. Everyone using dispatchr then sees what the
   token sees. `/v1/stream` to an `https` rostr goes over HTTP/2 (see [API-GAPS.md](API-GAPS.md) §4).
 
-To try it without a real fleet, start the throwaway server from rostr's test harness (in a rostr
-checkout: `test/harness/run --shell`, then `setup; herdr_start`) and point a dev server at it:
-`ROSTR_URL=http://127.0.0.1:8791 ROSTR_TOKEN=<harness owner token> npx vite --port 5181`.
-
 To open it from other devices on a tailnet, put the dev server behind `tailscale serve`
 (`tailscale serve --bg --https=<port> http://127.0.0.1:5180`), add the machine's tailnet name to
 `DISPATCHR_ALLOWED_HOSTS` in `.env` (Vite refuses Host names it does not know), and, in the direct

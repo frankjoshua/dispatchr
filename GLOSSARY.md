@@ -11,7 +11,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   in the phone's column layout, joined by **bridges**).
 - **Host** — the system a computer's agents run in: herdr or T3 Code. Each agent runs in one place
   there, a **pane** in herdr and a **thread** in T3 Code, which rostr labels in one line for display
-  (`w3:p1 · reviewer`, a thread's title). A machine running both hosts is two computers.
+  (`w3:p1 · reviewer`, a thread's title). A machine running both hosts is two computers. Hosts differ
+  in what they report of an agent's work: T3 Code its model, but no spend and no effort.
 - **Base** — a computer's central building, where working characters carry their work. Its
   **heartbeat** blinks when the node reports in.
 - **Space** — a rostr space (e.g. personal, work); a fenced area on its computer's ground, with its

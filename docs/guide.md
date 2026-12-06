@@ -27,7 +27,9 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   thread's title (two may share a name), leaves the map when its thread is settled, archived or deleted,
   and comes back as the same agent when the thread does. rostr gives each agent a one-line label for
   where it runs (`w3:p1 · reviewer`, a thread's title); dispatchr shows that label and never reads
-  anything else about the host. A host dispatchr has no words for is shown by its id.
+  anything else about the host. A host dispatchr has no words for is shown by its id. Hosts differ in
+  what they report of an agent's work, and rostr says which: herdr its spend, model and effort, T3 Code
+  its model only. What a host never reports is said to be not reported, never shown as zero or unset.
 - **Legend (beside Fit on the map).** Opens a visual key for the current theme: character identities,
   desk-side and walking effort postures, effort-block levels, activity/status icons, helpers, asleep
   and packed-away agents, and the other map marks. It uses the same art and model/effort definitions as
@@ -134,7 +136,8 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   and an agent flown to stays in frame above it. It shows who the agent reports to and its team
   (one tap to either), folder, kind, space, computer and host, pane or thread, session, profile, launch
   policy (on a host where rostr starts the agents), every channel with rostr's label for it,
-  and the agent's recent events. A manager you may not see reads “an agent in a space you
+  and the agent's recent events. Where its host reports no effort or no model, one line says so (“not
+  reported by T3 Code”). A manager you may not see reads “an agent in a space you
   can't see”; a person or a retired agent is named.
 - **Camera.** **Fit** or `F` zooms as close as the agents (places, units, the names and badges drawn
   at that zoom) and the computers' bases allow, with an 8px border; bare ground, island edges and
@@ -188,7 +191,8 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   counter in the top bar (total, plus the last five minutes). The
   unit card splits it by role (with advisor and subagent names) and by model, with the last 24 hours
   per hour; the **Spend** view lists every agent by role and every model. Costs rostr could not price
-  read “≥”.
+  read “≥”. An agent whose host reports no spend (T3 Code) is in the list without a figure and outside
+  the totals, which the Spend view says; its card reads “T3 Code does not report spend”.
 - **Height** is how long the agent's current run has been working (rostr's `status_changed`): its
   building, crop or stack grows while it works, quickly at first and on a log scale to full height
   after an hour, holds while it is blocked (the run goes on if it resumes), and drops back to a stub

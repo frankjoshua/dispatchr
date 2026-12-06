@@ -13,6 +13,7 @@ const KIND_NAMES: Record<string, { label: string; glyph: string }> = {
   codex: { label: 'Codex', glyph: '◎' },
   pi: { label: 'Pi', glyph: 'π' },
   omp: { label: 'omp', glyph: 'Ω' },
+  acp: { label: 'ACP agent', glyph: '◇' },
 };
 export function kindOf(kind: string): Kind {
   const p = pal();
@@ -227,6 +228,8 @@ export function describe(e: RostrEvent): Described {
     }
     case 'address_changed': {
       const label = str(d.label);
+      // A thread's label is its title, which is the agent's name: there is only its being there to say.
+      if (label && label === who) return { icon: '⇢', c: ev.info, who, what: `seen in its ${esc(host.instance)}` };
       return { icon: '⇢', c: ev.info, who, what: label ? `now in ${chip(label)}` : `${esc(host.instance)} changed` };
     }
     case 'session_recorded':

@@ -233,6 +233,19 @@ describe('main-session observations', () => {
   });
 });
 
+describe('a new channel', () => {
+  it('is named when its computer attaches it, ahead of the snapshot, and keeps the name through an event without one', async () => {
+    const initial = agent('talker');
+    const { store, send } = await liveAgent(initial);
+    await send('channel_added', { channel_id: 'buzz-1', type: 'buzz' });
+    expect(store.agents.get(initial.id)!.channels).toEqual([{ id: 'buzz-1', type: 'buzz', source: 'configured', label: null, state: 'pending' }]);
+    await send('channel_attached', { channel_id: 'buzz-1', type: 'buzz', label: 'Buzz #talker', from: 'pending', to: 'attached' });
+    expect(store.agents.get(initial.id)!.channels[0]).toMatchObject({ label: 'Buzz #talker', state: 'attached' });
+    await send('channel_changed', { channel_id: 'buzz-1', type: 'buzz' });
+    expect(store.agents.get(initial.id)!.channels[0]).toMatchObject({ label: 'Buzz #talker', state: 'attached' });
+  });
+});
+
 describe('a history page that fails', () => {
   it('resumes after the last page read instead of recording the log twice', async () => {
     const { store } = await import('./store');

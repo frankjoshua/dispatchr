@@ -822,6 +822,7 @@ body[data-view='upcoming'] #upcoming { display: block; }
 .ledger-head span { font: 11px var(--mono); color: var(--dim); }
 .ledger-roles { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 4px 8px; font: 10px var(--mono); color: var(--dim); }
 .ledger-roles i { display: inline-block; width: 12px; height: 5px; margin-right: 5px; vertical-align: 2px; border-radius: 2px; }
+.ledger-note { margin: 0; padding: 0 4px 8px; font: 10px/1.4 var(--mono); color: var(--dim); }
 .ledger-t tbody tr { cursor: pointer; }
 .ledger-t tbody td { border-bottom: 1px solid var(--sep); transition: background-color 0.12s; }
 .ledger-t tbody tr:hover td, .ledger-t tbody tr:focus-visible td { background: var(--hover); color: var(--txt); }

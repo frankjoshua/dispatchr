@@ -12,9 +12,10 @@ cp .env.example .env     # how to reach rostr
 npm run dev              # http://localhost:5180
 ```
 
-For development, watch a throwaway rostr rather than a real one: rostr's test harness
-(`test/harness/run --shell` in a rostr checkout) starts a server with made-up agents; the README says
-how to point a dev server at it.
+For development, watch a rostr you can afford to break rather than a real one: start a server of your
+own as rostr's README describes and point the dev server at it with `ROSTR_URL` and `ROSTR_TOKEN`.
+rostr's test harness (`test/harness/run` in a rostr checkout) runs made-up computers and agents, but
+in containers without a network: a browser cannot reach it, so use it to see what the API answers.
 
 Before opening a pull request:
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { hostLook, hostVersion, launches, retiredBecause, runsIn } from './hosts';
+import { hostLook, hostVersion, launches, reports, retiredBecause, runsIn } from './hosts';
 import type { Channel, NodeHost } from './types';
 
-const host = (type: string, can: string[] = ['launch', 'rename', 'relabel', 'close', 'sleep']): NodeHost => ({ type, can });
+const host = (type: string, can: string[] = ['launch', 'rename', 'relabel', 'close', 'sleep'], reads: string[] = ['usage', 'model', 'effort']): NodeHost => ({ type, can, reads });
 const channel = (over: Partial<Channel>): Channel => ({ id: 'c', type: 'herdr-pane', source: 'observed', label: null, state: 'ok', ...over });
 
 describe('a host in words', () => {
@@ -33,6 +33,16 @@ describe('whether rostr starts agents on a host', () => {
     expect(launches(host('herdr'))).toBe(true);
     expect(launches(host('t3code', []))).toBe(false);
     expect(launches(null)).toBe(true);
+  });
+});
+
+describe('what a host reports of an agent\'s work', () => {
+  it('is what it lists, and everything on a computer not heard from', () => {
+    const t3 = host('t3code', [], ['model']);
+    expect([reports(t3, 'model'), reports(t3, 'usage'), reports(t3, 'effort')]).toEqual([true, false, false]);
+    expect(reports(host('herdr'), 'usage')).toBe(true);
+    expect(reports(host('herdr', [], []), 'model')).toBe(false);
+    expect(reports(null, 'effort')).toBe(true);
   });
 });
 

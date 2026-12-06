@@ -377,6 +377,8 @@ class Store {
           const to = str(d.to);
           const ch = agent.channels.find((c) => c.id === d.channel_id);
           if (ch && to) ch.state = to;
+          // The computer that attaches a channel is the one that names it: the label comes with its state.
+          if (ch && Object.hasOwn(d, 'label')) ch.label = str(d.label);
         }
     }
   }
