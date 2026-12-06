@@ -44,13 +44,13 @@ export const api = {
   events: (since: number, limit = 1000) =>
     get<{ events: RostrEvent[]; next: number }>(`/v1/events?since=${since}&limit=${limit}`),
   // Summed usage buckets of the agents this token can see. `by` names the row keys. null: this rostr
-  // has no usage API (404). 'too-many': the answer would be more rows than rostr serves at once (400,
-  // the only one a well-formed request gets), so the request has to be narrowed.
+  // has no usage API (404). 'too-many': the answer would be more rows than rostr serves at once
+  // (`too_many_rows`), so the request has to be narrowed.
   usage: (q: { from?: string; to?: string; agent?: string; by: string }) =>
     get<UsagePage>(`/v1/usage?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]))}`)
       .catch((err: unknown) => {
         if (err instanceof ApiError && err.status === 404) return null;
-        if (err instanceof ApiError && err.status === 400) return 'too-many' as const;
+        if (err instanceof ApiError && err.code === 'too_many_rows') return 'too-many' as const;
         throw err;
       }),
   stream,

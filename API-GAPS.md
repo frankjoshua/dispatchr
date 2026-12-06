@@ -4,8 +4,8 @@ What dispatchr needs from [rostr](https://github.com/frankjoshua/rostr) that its
 there, also served by every rostr server at `GET /openapi.yaml`) does not offer yet, with the
 workaround in place. Each item is a proposal for rostr; dispatchr works around it until rostr ships it.
 A gap keeps its number, and leaves this list when rostr closes it: 1 (a display label for where an agent
-runs and for each channel), 8 (agents outside herdr, such as T3 Code threads) and 9 (what a host reports
-of an agent's work) are closed.
+runs and for each channel), 8 (agents outside herdr, such as T3 Code threads), 9 (what a host reports
+of an agent's work) and 10 (the first status of an adopted or restored agent) are closed.
 
 ## 2. No way to read the newest events first
 
@@ -87,30 +87,15 @@ of an agent's work) are closed.
   Model-character assignments use the same browser-only fallback, explicitly approved for this
   feature, until rostr provides per-principal preferences.
 
-## 10. An adopted or restored agent's first status is not in the log
+## 11. A usage answer over the page size cannot be read on
 
-- **What:** an agent rostr starts gets `status_changed` (missing → idle …) when its instance appears.
-  One that is adopted or restored (`adopted`, `agent_restored`) is bound from the start and gets none:
-  the log has its first `inference_changed` but not its first status. Every agent of a host that starts
-  nothing (T3 Code) begins this way.
-- **Why:** dispatchr follows status through the log: a run, which is how tall the agent's place stands,
-  starts at the event that says working, and "working for 14 m" counts from it. A thread first seen at
-  work, or reopened, has neither until its status next changes.
-- **Shape wanted:** `status_changed {old: "missing", new, instance_id}` after `adopted` and
-  `agent_restored`, as a started agent gets (`status_since` on `AgentView`, §3, would cover it too, and
-  agents older than the log).
-- **Workaround:** none. Such an agent shows its status without a time, and its place does not grow
-  during that first stretch.
-
-## 11. A usage answer over the page size is refused, with no way to read on
-
-- **What:** `GET /v1/usage` answers 400 `bad_request` when the result would be more than 10000 rows,
-  and says to narrow the request. There is no next page, and the error has no code of its own.
+- **What:** `GET /v1/usage` refuses a result of more than 10000 rows (400 `too_many_rows`) and says
+  to narrow the request. There is no next page.
 - **Why:** dispatchr shows each live agent's current session split by role, name and model. rostr can
   filter by space, agent or node, but not by "live agents" or "current sessions" (§6), so the split of
   every session there ever was, retired agents' too, has to be asked for; a fleet outgrows the page.
 - **Shape wanted:** paging (`limit` with a cursor to continue from), or a way to ask for the current
-  sessions only; and an error code of its own for the page limit, so a client can tell it from a
-  malformed request.
-- **Workaround:** when rostr refuses, dispatchr cuts the time range and adds the pieces up, since a row
-  is a sum of hourly buckets (`usage.ts`). It remembers the cuts, so a page load pays for them once.
+  sessions, or the live agents, only.
+- **Workaround:** on `too_many_rows`, dispatchr cuts the time range and adds the pieces up, since a row
+  is a sum of hourly buckets (`usage.ts`). It remembers the cuts, so a page load pays for them once,
+  with one refused request.
