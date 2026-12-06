@@ -2,11 +2,20 @@
 
 export type NodeState = 'online' | 'stale' | 'offline' | string;
 
+/** The system a computer's agents run in, as its client last said. */
+export interface NodeHost {
+  /** `herdr`, `t3code`, …; one dispatchr does not know is shown by this id. */
+  type: string;
+  /** What rostr can ask of it. Without `launch`, its agents are whatever runs there: rostr never starts one. */
+  can: string[];
+}
+
 export interface RNode {
   id: string;
   name: string;
   versions?: Record<string, string> | null;
-  plugins?: string[];
+  /** null until the computer's client has connected once. */
+  host: NodeHost | null;
   accepted_spaces?: string[];
   connected: boolean;
   last_seen_at: string | null;
@@ -16,12 +25,17 @@ export interface RNode {
 
 export interface Channel {
   id: string;
-  type: string; // 'herdr-pane' | 'buzz' | …
+  type: string; // observed: 'herdr-pane' | 't3-thread' | … · configured: 'buzz' | …
   source: 'observed' | 'configured' | string;
+  /**
+   * Where it reaches the agent, in one line rostr writes for display (a pane and its name, a thread's
+   * title, a Buzz identity); null until its computer has reported it. Never parsed.
+   */
+  label: string | null;
   state: string; // ok | attached | detached | pending | failed | gone | unknown
 }
 
-// idle | working | blocked | done | exited | unknown (from herdr) · missing | disabled | node_offline | retired (rostr)
+// idle | working | blocked | done | exited | unknown (from the agent's host) · missing | disabled | node_offline | retired (rostr)
 export type Status = string;
 
 export interface Artifact {
@@ -52,7 +66,6 @@ export interface Agent {
   space_slug: string;
   name: string;
   kind: string;
-  launcher: string;
   profile: string;
   cwd: string;
   workspace_label: string | null;
@@ -77,13 +90,14 @@ export interface Agent {
    */
   reports_to: ReportsTo | null;
   /**
-   * Named http(s) links to the agent's bound pane (`web` → a web terminal on it, …), filled by its
-   * computer from the `[links]` templates in its rostr config; `{}` without a bound pane.
+   * Named http(s) links to where the agent runs (`web` → a web terminal on its pane, its thread in
+   * T3 Code, …), filled by its computer; `{}` while it runs nowhere.
    */
   links: Record<string, string>;
   /**
-   * Display data for the agent, relayed uninterpreted: what herdr's plugins report on its workspace and
-   * on its pane (the same name may come from both). Absent from a rostr older than tokens.
+   * Display data for the agent, relayed uninterpreted: what its host reports on it (herdr's plugins on
+   * its workspace and on its pane, a T3 Code thread's branch and pull request); the same name may come
+   * from more than one source. Absent from a rostr older than tokens.
    */
   tokens?: AgentToken[];
   /** Agent-owned output links with opaque metadata; absent from older rostr versions. */
@@ -93,7 +107,7 @@ export interface Agent {
 }
 
 export interface AgentToken {
-  /** Where rostr read it: `herdr-workspace` or `herdr-pane` (herdr does not say which plugin wrote it). */
+  /** Where rostr read it: `herdr-workspace`, `herdr-pane`, `t3-thread`, … (herdr does not say which plugin wrote it). */
   source: string;
   name: string;
   /** Display text; may carry icon-font glyphs. */
@@ -116,13 +130,6 @@ export interface Me {
   principal: { id: string; name: string; type: string };
   /** Set when that person signed in through Tailscale (rostr's tailnet address). */
   tailscale_login: string | null;
-}
-
-/** A full address-book entry from GET /v1/agents/{ref}/contact (member on the agent). */
-export interface ContactChannel extends Channel {
-  config: Record<string, unknown>;
-  display: { text?: string } | null;
-  reason?: string;
 }
 
 export interface RostrEvent {

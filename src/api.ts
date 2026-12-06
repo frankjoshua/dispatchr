@@ -2,7 +2,7 @@ import { isObj } from './data';
 import type { ScheduleSnapshot } from './schedule-store';
 import type { Schedule } from './schedule-types';
 import type { StreamItem } from './store';
-import type { Agent, ContactChannel, Me, RNode, RostrEvent, Space, UsageFrame, UsagePage } from './types';
+import type { Agent, Me, RNode, RostrEvent, Space, UsageFrame, UsagePage } from './types';
 
 // The rostr API, GET only. With VITE_ROSTR_URL (rostr's tailnet address) the browser calls rostr there
 // and the viewer is whoever Tailscale says they are; without it, same origin, through the dev server's
@@ -43,16 +43,6 @@ export const api = {
   // One page of the log in seq order; `next` is the last seq scanned (resume from it even if all hidden).
   events: (since: number, limit = 1000) =>
     get<{ events: RostrEvent[]; next: number }>(`/v1/events?since=${since}&limit=${limit}`),
-  // The address book needs member on the agent: null when this token may only view (403); an empty list
-  // when the agent has no channel (409).
-  contact: (ref: string) =>
-    get<{ channels: ContactChannel[] }>(`/v1/agents/${encodeURIComponent(ref)}/contact`)
-      .then((r): ContactChannel[] | null => r.channels)
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 403) return null;
-        if (err instanceof ApiError && err.status === 409) return [];
-        throw err;
-      }),
   // Summed usage buckets of the agents this token can see. `by` names the row keys. null: this rostr
   // has no usage API (404).
   usage: (q: { from?: string; to?: string; agent?: string; by: string }) =>

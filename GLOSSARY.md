@@ -7,8 +7,11 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 
 - **Map** — the game view: every computer's ground, its agents and their effects. Drawn by the
   **engine** (`map.ts`) from the **world** (`world.ts`, the layout).
-- **Computer** — a machine running a rostr node; one area of ground on the map (a **slab** each in the
-  phone's column layout, joined by **bridges**).
+- **Computer** — a rostr node: one host on one machine. One area of ground on the map (a **slab** each
+  in the phone's column layout, joined by **bridges**).
+- **Host** — the system a computer's agents run in: herdr or T3 Code. Each agent runs in one place
+  there, a **pane** in herdr and a **thread** in T3 Code, which rostr labels in one line for display
+  (`w3:p1 · reviewer`, a thread's title). A machine running both hosts is two computers.
 - **Base** — a computer's central building, where working characters carry their work. Its
   **heartbeat** blinks when the node reports in.
 - **Space** — a rostr space (e.g. personal, work); a fenced area on its computer's ground, with its
@@ -64,8 +67,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 
 ## Tokens and badges
 
-- **Token** — a named piece of display data about an agent, reported by a plugin on its computer and
-  relayed by rostr without interpretation: `{source, name, text}`, e.g. `mr_failed` "2376".
+- **Token** — a named piece of display data about an agent, reported by its host (herdr's plugins, a
+  T3 Code thread) and relayed by rostr without interpretation: `{source, name, text}`, e.g. `mr_failed` "2376".
 - **Badge rule** — the viewer's rule for showing tokens: which names (a pattern, optionally which
   source), icon, colour, urgency, or hide. Ruled tokens show over the agent's place; every token shows
   in its card. Rules live in the viewer's settings, not in the code.
@@ -75,7 +78,7 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   `icons.ts`) or an emoji.
 - **Urgency** — **alarm** (pulses, never packed away; the agent keeps its own light and sleep),
   **notice** (shown), **quiet** (only up close or in the card).
-- **Artifact** — an agent-owned `{url, metadata}` pointer stored by rostr, independent of its pane.
+- **Artifact** — an agent-owned `{url, metadata}` pointer stored by rostr, independent of where it runs.
   Its **artifact badge** is a clickable count with the same display and urgency choices as token badges.
   The **artifact chooser** lists its links, most recent first, and metadata; agents sharing a workspace keep separate lists.
 - **Schedule** — a space-owned inventory record in rostr: a reported native trigger, definition
@@ -93,10 +96,12 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Selected agent** — the one agent last picked anywhere (its unit, place, name plate or badge, a list
   row, a search result, an event, a loop step), shown as selected everywhere at once: ringed and lit on
   the map, highlighted in the units list and the loop bar, its whole name on the map and in the list, in the URL as
-  `#agent=<name>`. Selecting never opens the card.
+  `#agent=<name>` (its id while another agent shares the name). Selecting never opens the card.
 - **Unit menu** — what a tap on a character, its place or its name plate opens, beside it (the agent is selected too): Show
   info, artifacts, Upcoming and agent links.
-- **Shared tab** — the one browser tab each kind of link reuses (every agent's web terminal takes turns
+- **Web link** — an agent's `web` link: the agent where it runs, its pane in a web terminal or its
+  thread in T3 Code. What a double tap opens.
+- **Shared tab** — the one browser tab each kind of link reuses (every agent's web link takes turns
   in it; **Open**). **Own tab** — an agent's tab of its own in the same window (**New tab**, or Shift +
   double-tap), used for all that agent's links while it is open.
 - **Working loop** — the unlimited sequence of agents allowed by the space/tag filters. By default

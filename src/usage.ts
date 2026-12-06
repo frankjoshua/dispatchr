@@ -100,8 +100,8 @@ class Usage {
     store.onOpen(() => this.refresh());
     store.onUsage((f) => this.apply(f));
     store.onEvent((e: RostrEvent) => {
-      // A new session clears the tower; new or retired agents change everyone's share.
-      if (['session_recorded', 'agent_created', 'adopted', 'agent_retired'].includes(e.type)) this.resync(1000);
+      // A new session clears the tower; new, retired or returning agents change everyone's share.
+      if (['session_recorded', 'agent_created', 'adopted', 'agent_retired', 'agent_restored'].includes(e.type)) this.resync(1000);
     });
   }
 

@@ -63,7 +63,8 @@ export function usageBlock(agentId: string): string {
   if (usage.state !== 'ready') return '';
   const u = usage.agents.get(agentId);
   if (!u || (u.cost === 0 && u.tokens === 0)) {
-    return `<div class="usage"><h3>SPEND · CURRENT SESSION</h3><p class="dim">${u?.session ? 'nothing spent in this session yet' : 'no session with usage'}</p></div>`;
+    // No usage rows: nothing spent yet, or a host that reports none (API-GAPS.md #9); the line is true of both.
+    return `<div class="usage"><h3>SPEND · CURRENT SESSION</h3><p class="dim">${u?.session ? 'no spend reported for this session' : 'no session with usage'}</p></div>`;
   }
   const roleRows = ROLES.filter((r) => u.roles.has(r)).map((r) => {
     const s = u.roles.get(r);

@@ -2,6 +2,7 @@ import { obj, str, tokenList } from './data';
 import { coreName, namePieces, splitCopy } from './nameplate';
 import { store } from './store';
 import { pal } from './theme';
+import { hostLook, hostVersion, retiredBecause, type HostLook } from './hosts';
 import type { Agent, RostrEvent } from './types';
 
 // ─── palettes (colours from the active theme, see theme.ts)
@@ -66,12 +67,15 @@ export const nodeStateOf = (s: string) => ({ label: s, c: pal().nodeState[s] ?? 
 
 export const channelColor = (state: string) => pal().channel[state] ?? pal().statusOther;
 
+/** How to word the host of the computer `nodeId` (hosts.ts). */
+export const hostOf = (nodeId: string | null | undefined): HostLook => hostLook(nodeId ? store.allNodes.get(nodeId)?.host : null);
+
 export interface LinkLook { name: string; label: string; icon: string; href: string; host: string }
 
-// What a link opens, by the name the computer's [links] gives it, in menu order; other names follow,
-// shown as written.
+// What a link opens, by the name its computer gives it, in menu order; other names follow, shown as
+// written. `web` opens the agent where it runs, so its host words it (hosts.ts).
 const LINK_NAMES: Record<string, { label: string; icon: string }> = {
-  web: { label: 'Web terminal', icon: '▣' },
+  web: { label: 'Web', icon: '▣' },
   terminal: { label: 'Terminal', icon: '❯' },
   code: { label: 'Code', icon: '⟨⟩' },
   ssh: { label: 'SSH', icon: '⇄' },
@@ -86,7 +90,8 @@ export function linksOf(a: Agent): LinkLook[] {
     // rostr only sends http(s) links; anything else (a script scheme above all) is never shown.
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return [];
     const look = LINK_NAMES[name] ?? { label: name.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), icon: '↗' };
-    return [{ name, ...look, href: url.href, host: url.host }];
+    const label = name === 'web' ? hostOf(a.node_id).web : look.label;
+    return [{ name, icon: look.icon, label, href: url.href, host: url.host }];
   }).sort((x, y) => linkRank(x.name) - linkRank(y.name) || x.name.localeCompare(y.name));
 }
 
@@ -152,12 +157,6 @@ export function pct(share: number): string {
   return p > 0 && p < 10 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`;
 }
 
-export function buzzLabel(agent: Agent): string | null {
-  const ch = agent.channels.find((c) => c.type === 'buzz');
-  if (!ch) return null;
-  return store.buzz.get(ch.id)?.identity ?? 'buzz';
-}
-
 // ─── events
 
 export interface Described {
@@ -187,7 +186,7 @@ function agentName(e: RostrEvent): string {
   return '';
 }
 
-const pane = (v: unknown) => { const p = str(v); return p ? ` <span class="pane">${esc(p)}</span>` : ''; };
+const chip = (text: string) => `<span class="pane">${esc(text)}</span>`;
 
 /** A principal's name: a visible agent's, else the one the agent's reports_to names (a person, say). */
 function principalName(agentId: string | null, principalId: string): string | null {
@@ -204,35 +203,36 @@ export function describe(e: RostrEvent): Described {
   const who = agentName(e) || node || 'rostr';
   const reason = str(d.reason) ?? str(d.detail) ?? str(d.error);
   const why = reason ? ` · ${esc(reason)}` : '';
+  const host = hostOf(e.node_id);
   switch (e.type) {
     case 'launched':
-      return { icon: '▲', c: ev.good, who, what: `launched${pane(d.pane_id)}${d.continued === true ? ' · continued newest session' : ''}` };
+      return { icon: '▲', c: ev.good, who, what: `launched${d.continued === true ? ' · continued newest session' : ''}` };
     case 'resumed':
-      return { icon: '↻', c: ev.good, who, what: `resumed its session${pane(d.pane_id)}` };
+      return { icon: '↻', c: ev.good, who, what: 'resumed its session' };
     case 'exited':
-      return { icon: '■', c: ev.warn, who, what: `exited${pane(d.pane_id)}` };
+      return { icon: '■', c: ev.warn, who, what: 'exited' };
     case 'launch_failed':
       return { icon: '✖', c: ev.bad, who, what: `launch failed${why}` };
     case 'launch_refused':
       return { icon: '⛔', c: ev.bad, who, what: `launch refused${why}` };
-    case 'renamed':
-      return { icon: '✎', c: ev.info, who, what: `pane renamed → ${esc(str(d.herdr_name) ?? '?')}${pane(d.pane_id)}` };
+    case 'renamed': {
+      const name = str(d.name);
+      return { icon: '✎', c: ev.info, who, what: `${esc(host.instance)} renamed${name ? ` → ${esc(name)}` : ''}` };
+    }
     case 'relabeled':
-      return { icon: '✎', c: ev.info, who, what: `workspace relabeled → ${esc(str(d.workspace_label) ?? str(d.label) ?? '?')}` };
+      return { icon: '✎', c: ev.info, who, what: `workspace relabeled → ${esc(str(d.label) ?? '?')}` };
     case 'status_changed': {
       const to = statusOf(str(d.new) ?? '?');
       return { icon: to.icon, c: to.c, who, what: `${esc(statusOf(str(d.old) ?? '?').label)} → <b style="color:${to.c}">${esc(to.label)}</b>` };
     }
     case 'address_changed': {
-      const next = obj(d.new);
-      return { icon: '⇢', c: ev.info, who, what: `${esc(str(d.type) ?? 'channel')} address →${pane(next.pane_id) || ' none'}` };
+      const label = str(d.label);
+      return { icon: '⇢', c: ev.info, who, what: label ? `now in ${chip(label)}` : `${esc(host.instance)} changed` };
     }
     case 'session_recorded':
-      return { icon: '◈', c: ev.session, who, what: `session recorded <span class="pane">${esc(basename(str(d.new)))}</span>` };
-    case 'channel_added': {
-      const id = str(obj(d.config).identity);
-      return { icon: '⌖', c: ev.buzz, who, what: `${esc(str(d.type) ?? 'channel')} channel added${id ? ` · ${esc(id)}` : ''}` };
-    }
+      return { icon: '◈', c: ev.session, who, what: `session recorded ${chip(basename(str(d.new)))}` };
+    case 'channel_added':
+      return { icon: '⌖', c: ev.buzz, who, what: `${esc(str(d.type) ?? 'channel')} channel added` };
     case 'channel_removed':
       return { icon: '⌖', c: ev.warn, who, what: `${esc(str(d.type) ?? 'channel')} channel removed${d.by === 'hand' ? ' by hand' : ''}` };
     case 'channel_gone':
@@ -240,7 +240,9 @@ export function describe(e: RostrEvent): Described {
     case 'agent_created':
       return { icon: '✚', c: ev.good, who, what: 'registered' };
     case 'adopted':
-      return { icon: '✚', c: ev.good, who, what: `${reason === 'worktree' ? 'joined as a worktree worker' : 'adopted'}${pane(d.pane_id)}` };
+      return { icon: '✚', c: ev.good, who, what: reason === 'worktree' ? 'joined as a worktree worker' : 'adopted' };
+    case 'agent_restored':
+      return { icon: '✚', c: ev.good, who, what: `back · its ${esc(host.instance)} returned` };
     case 'reports_to_changed': {
       const next = str(d.new), old = str(d.old);
       const named = (p: string) => esc(principalName(e.agent_id, p) ?? 'someone');
@@ -248,7 +250,8 @@ export function describe(e: RostrEvent): Described {
       return { icon: '⇡', c: ev.info, who, what: `${what}${reason === 'worktree' ? ' · worktree worker' : why}` };
     }
     case 'agent_changed':
-      return { icon: '⚙', c: ev.info, who, what: `changed · ${esc(Object.keys(obj(d.changes)).join(', ') || 'settings')}` };
+      // On a host that names its own agents, a change there (a thread's new title) arrives from the computer.
+      return { icon: '⚙', c: ev.info, who, what: `changed · ${esc(Object.keys(obj(d.changes)).join(', ') || 'settings')}${d.by === 'node' ? ` · follows its ${esc(host.instance)}` : ''}` };
     case 'schedule_created':
       return { icon: '◷', c: ev.info, who: str(d.name) ?? 'schedule', what: 'schedule registered', quiet: true };
     case 'schedule_changed': {
@@ -256,20 +259,22 @@ export function describe(e: RostrEvent): Described {
       return { icon: '◷', c: ev.info, who: str(d.name) ?? 'schedule', what: `schedule updated${fields.length ? ` · ${esc(fields.join(', '))}` : ''}`, quiet: true };
     }
     case 'agent_retired':
-      return { icon: '✝', c: ev.muted, who, what: `retired${reason === 'worktree_removed' ? ' · its worktree was removed' : why}` };
+      return { icon: '✝', c: ev.muted, who, what: `retired${reason ? ` · ${esc(retiredBecause(reason, host))}` : ''}` };
     case 'conflict':
-      return { icon: '⚔', c: ev.bad, who, what: `conflict · in ${Array.isArray(d.pane_ids) ? d.pane_ids.length : 'several'} panes` };
-    case 'node_connected':
-      return { icon: '◉', c: ev.good, who, what: `connected${str(obj(d.versions).herdr) ? ` · herdr ${esc(str(obj(d.versions).herdr))}` : ''}` };
+      return { icon: '⚔', c: ev.bad, who, what: `conflict · in ${Array.isArray(d.instance_ids) ? d.instance_ids.length : 'several'} ${esc(host.instance)}s` };
+    case 'node_connected': {
+      const running = hostVersion(e.node_id ? store.allNodes.get(e.node_id)?.host : null, obj(d.versions));
+      return { icon: '◉', c: ev.good, who, what: `connected${running ? ` · ${esc(running)}` : ''}` };
+    }
     case 'node_disconnected':
       return { icon: '◌', c: ev.warn, who, what: 'disconnected' };
     case 'links_changed': {
-      // Follows a pane move or a computer's new [links]: housekeeping, shown dim.
+      // Follows the agent to another pane or thread, or its computer's new links: housekeeping, shown dim.
       const names = Object.keys(obj(d.new));
-      return { icon: '↗', c: ev.muted, who, what: names.length ? `links → ${esc(names.join(', '))}${pane(d.pane_id)}` : 'links removed', quiet: true };
+      return { icon: '↗', c: ev.muted, who, what: names.length ? `links → ${esc(names.join(', '))}` : 'links removed', quiet: true };
     }
     case 'tokens_changed': {
-      // A plugin's display data moved (a prompt, a title, an MR's state): housekeeping, shown dim, naming
+      // Display data from its host moved (a prompt, a title, an MR's state): housekeeping, shown dim, naming
       // only the tokens whose text came, went or changed.
       const before = new Map(tokenList(d.old).map((t) => [`${t.source}/${t.name}`, t.text]));
       const after = new Map(tokenList(d.new).map((t) => [`${t.source}/${t.name}`, t.text]));
@@ -283,7 +288,7 @@ export function describe(e: RostrEvent): Described {
     case 'node_enrolled':
       return { icon: '✚', c: ev.good, who, what: 'computer enrolled' };
     case 'untracked_seen':
-      return { icon: '?', c: ev.gold, who, what: `untracked ${esc(str(d.kind) ?? 'agent')}${pane(d.pane_id)} · ${esc(basename(str(d.cwd)))}` };
+      return { icon: '?', c: ev.gold, who, what: `untracked ${esc(str(d.kind) ?? 'agent')} · ${esc(basename(str(d.cwd)))}` };
   }
   if (e.type.startsWith('channel_')) {
     const to = str(d.to) ?? e.type.slice(8);

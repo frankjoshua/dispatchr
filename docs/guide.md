@@ -19,8 +19,15 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   wrapped after dashes, underscores and other non-alphanumeric characters. Plates sit above the
   badges, and where they overlap the more important one is drawn on top (hovered, selected or blocked
   agents, then working, then recent, then the brightest); none is hidden for overlapping. A roof antenna is the agent's
-  Buzz channel (waves while attached, amber blink while pending, red when down); the megaphone chip
-  under the name plate shows its Buzz identity (and its pane, with the map-labels setting).
+  Buzz channel (waves while attached, amber blink while pending, red when down); a chip under the name
+  plate names that channel (and, with the *where agents run* setting, the agent's pane or thread).
+- **Where agents run.** A computer's agents run in its **host**: herdr, where each agent has a terminal
+  **pane** that rostr starts and names, or T3 Code, where each agent is a **thread**. One computer is one
+  host, so a machine running both is two computers on the map. An agent in T3 Code is named by its
+  thread's title (two may share a name), leaves the map when its thread is settled, archived or deleted,
+  and comes back as the same agent when the thread does. rostr gives each agent a one-line label for
+  where it runs (`w3:p1 · reviewer`, a thread's title); dispatchr shows that label and never reads
+  anything else about the host. A host dispatchr has no words for is shown by its id.
 - **Legend (beside Fit on the map).** Opens a visual key for the current theme: character identities,
   desk-side and walking effort postures, effort-block levels, activity/status icons, helpers, asleep
   and packed-away agents, and the other map marks. It uses the same art and model/effort definitions as
@@ -29,7 +36,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
 - **Model characters.** All four themes follow reported model-family presets: Opus uses the orange
   identity, Sonnet purple, Sol blue, GPT/Codex green, and Fable burgundy and gold with silver hair
   (a crowned burgundy robot in Neon city). Unrecognized or unreported models keep the runtime's
-  character; a provider or launcher is never treated as evidence of a model.
+  character; a provider or launch profile is never treated as evidence of a model.
   In **Settings → Model characters…**, preview all five graphics, choose a reported model ID to add
   an exact rule, or enter a pattern with `*`. Choose its character and **Save and apply**: the map and
   open unit card update together, in every theme. Rules ignore case; without `/` they match the final
@@ -58,13 +65,16 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   unknown remains unknown there. No model or effort text is added to the map, and no wearable cue is
   used. Alert and stopped poses still take priority; idle/done characters keep their resting pose.
   Effort does not change status, stack height, recency, trip speed or sleep. Live observations update
-  from rostr; session or pane replacement clears earlier evidence until a matching snapshot arrives.
+  from rostr; a new session, or the agent running in another pane or thread, clears earlier evidence
+  until a matching snapshot arrives.
 - **Events.** The log on the left follows `GET /v1/stream`; the map replays each event as it arrives:
   a launch or resume beams the unit in from the computer's core, an exit or a failed launch flashes,
   status changes ring the unit, channel changes pulse the antenna, computers connecting or going
   stale ring the island. Big ones get a banner. A new reporting line beams up from the agent to its
-  new manager. New or adopted agents enter the scene after their full API record is fetched; their
-  event payload alone is not a complete agent record. Effects play only while the map is being drawn:
+  new manager. New, adopted and returning agents enter the scene after their full API record is
+  fetched; their event payload alone is not a complete agent record. An agent its computer retires
+  leaves at once, and the log says why in its host's words (its pane was closed, its thread was
+  settled). Effects play only while the map is being drawn:
   what happens while the tab is in the background is in the log when you come back, not replayed.
 - **Teams and reporting lines** (rostr's `reports_to`). In each district, an agent with reports leads
   a team: a fenced block (a railed patch on the farm) under its name, holding it and its direct
@@ -85,7 +95,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   team counts as quiet when all its members are, and blocked or selected agents never fold. Every space
   and team folds with ▾/▸ on its header; both are remembered per browser. It navigates the map: a space
   or team name frames it, a tap on an agent selects it at once and then flies there, and a double tap
-  opens its web terminal (Shift: its own tab). On a phone each switches to the map first. Double taps
+  opens its web link (Shift: its own tab). On a phone each switches to the map first. Double taps
   allow 500 ms between clicks; a single units-list tap waits that window before flying so it can
   distinguish a double tap.
   Ordinary badge pills and row padding belong to the agent's click target; artifact counts are separate
@@ -98,18 +108,20 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   there, and the camera keeps the agent in frame as the map changes around it until you move the
   camera. The selected agent is the same everywhere at once: ringed and lit on the map (an asleep one stays asleep), its row
   in the units list and its place in the loop bar highlighted (the list scrolls to it), its whole name
-  on its plate and its row, and its name in the URL (`#agent=<name>` selects it on load). Selecting never
+  on its plate and its row, and its name in the URL (`#agent=<name>` selects it on load; its id stands
+  in for the name while another agent shares it). Selecting never
   opens the unit card. A tap on open ground, or `Esc` with nothing else open, clears it.
 - **Unit menu.** Tap or click a unit, its place or its name plate on the map: it is selected and a small menu opens
   beside it: **Show info** (the
-  unit card) and the agent's links (rostr's `links`: its computer fills them from the `[links]`
-  templates in its config, e.g. `web` → that agent's pane in a web terminal). **Double-tap** (or
-  double-click) a unit to open its web terminal straight away. Known link names get a label and icon
-  (Web terminal, Terminal, Code, SSH, Files); others are shown as written. The card's **Open** row has
-  the same. A `links_changed` event moves them at once when the agent's pane moves. dispatchr only
+  unit card) and the agent's links (rostr's `links`, filled by its computer). Its **web link** (`web`)
+  is the agent where it runs: its pane in a web terminal, or its thread in T3 Code. **Double-tap** (or
+  double-click) a unit to open its web link straight away. Known link names get a label and icon
+  (`web` reads Web terminal or T3 Code; Terminal, Code, SSH, Files); others are shown as written. The
+  card's **Open** row has the same. A `links_changed` event moves them at once when the agent moves to
+  another pane or thread. dispatchr only
   shows links: what they open, and who may use it, is up to the computer.
   Links open without piling up tabs. Each link has two buttons: **Open** uses the one **shared tab** for
-  its kind (open another agent's web terminal and the same tab switches to it), and **New tab** gives
+  its kind (open another agent's web link and the same tab switches to it), and **New tab** gives
   the agent its **own tab** in the same window, to keep or drag elsewhere (the button then reads "Its
   tab"). While an agent's own tab is open, all its links go there; close it and they go back to the
   shared tab. A click on the link itself is Open; **Shift + double-tap** on the map is New tab; Ctrl/Cmd-
@@ -120,8 +132,9 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   it shows the selected agent (pick another and it follows). ✕, `I` or `Esc` closes it and keeps the
   selection; a tap on open ground closes it and clears the selection. On a phone it is a bottom sheet,
   and an agent flown to stays in frame above it. It shows who the agent reports to and its team
-  (one tap to either), folder, kind, space, computer, pane, session, launch profile and policy,
-  channels and the agent's recent events. A manager you may not see reads “an agent in a space you
+  (one tap to either), folder, kind, space, computer and host, pane or thread, session, profile, launch
+  policy (on a host where rostr starts the agents), every channel with rostr's label for it,
+  and the agent's recent events. A manager you may not see reads “an agent in a space you
   can't see”; a person or a retired agent is named.
 - **Camera.** **Fit** or `F` zooms as close as the agents (places, units, the names and badges drawn
   at that zoom) and the computers' bases allow, with an 8px border; bare ground, island edges and
@@ -132,7 +145,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   hint; phones keep the label and a larger touch target. Each shortcut opens and focuses the search
   field; `Ctrl+K` / `⌘K` also work while editing, and keep an already-open query. `/` does not interrupt
   typing in inputs, textareas or editable content. Escape closes search and restores focus.
-  Type any part of a name or its herdr label, ignoring case. Spaces, dashes, underscores, dots and
+  Type any part of a name or its workspace label, ignoring case. Spaces, dashes, underscores, dots and
   slashes separate search fragments; every fragment must match, in any order. For example, `ci sp`
   or `peed` finds `chore-ci-speed-improvements`. Every matching agent is listed, most recently
   active first (working agents are active now; ties by name), regardless of where the name matches.
@@ -166,7 +179,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   does not suppress it, and navigation never wakes agents. The selected agent is skipped; with no
   selection it can reach the sole waiting agent. The count, enabled state and tooltip use these same
   candidates. **×** or middle-click explicitly hides an agent until you visit it again, in either mode.
-  A chip tap or navigation step opens its web terminal and flies there; badge buttons open what they
+  A chip tap or navigation step opens its web link and flies there; badge buttons open what they
   count instead. Fit frames above the bar. The mode, preferred order and dismissals are remembered
   per browser (API-GAPS.md #7); agents that no longer exist leave the order.
 - **Spend** lives in the panels, not the skyline. Advisor, subagent and helper usage count toward the
@@ -184,7 +197,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   than the clock, sets its light: whatever was active most recently is bright, minutes or days ago,
   and one agent busy right now does not push the rest down. Active means working now, starting or
   ending a turn, or spending tokens (to the hour, from the usage of the last week, which covers agents
-  whose status herdr only guesses). The most recent are full brightness, grading down through the
+  whose status their host only guesses). The most recent are full brightness, grading down through the
   most recent third; the rest are dim. Agents active within ten minutes of each other rank together,
   so if all were active about as recently, none dims. The eight most recent keep their names on at
   any zoom. A dim
@@ -204,9 +217,10 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   busiest first, named once you zoom in or select the agent. The other agent kinds' characters play
   them, so they show even when every agent is omp: a subagent is the Claude or Codex robot, farmer,
   scientist or office worker (fixed by its name), an advisor the pi one.
-- **Badges.** Plugins on an agent's computer report **tokens** for it (display data such as a merge
-  request's state, a task's title, the last prompt); rostr relays them uninterpreted from the agent's
-  herdr workspace (source `herdr-workspace`) and pane (`herdr-pane`), and dispatchr
+- **Badges.** An agent's host reports **tokens** for it (display data such as a merge request's
+  state, a task's title, the last prompt); rostr relays them uninterpreted, each with where it read it
+  (herdr's plugins on the agent's workspace, source `herdr-workspace`, and on its pane, `herdr-pane`;
+  a T3 Code thread, `t3-thread`), and dispatchr
   shows them by **badge rules** each viewer writes in ⚙ → Badges…: a token name pattern (`mr_failed`,
   `ci_*`), an icon, a colour, an urgency, what to show, or hide. Icons are dispatchr's own game icons
   (alert, comment, review, merge, check, cross, draft, running, clock, bell, flag, star, lock, person, artifacts;
@@ -215,7 +229,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   marker over the place in the rule's colour, like a quest marker. Badges stack in a column over the
   agent's place, up to three, most urgent at the top: **alarm** pulses (a marker sends out rings) and keeps the agent on
   the map (never packed away), but does not light it or wake its character, so a failing MR on an idle
-  pane is a loud marker over a quiet place; **notice** always shows, **quiet** shows from zoom 0.75 or when
+  agent is a loud marker over a quiet place; **notice** always shows, **quiet** shows from zoom 0.75 or when
   the agent is looked at. The first matching rule wins; tokens without a rule show only in the agent's
   card. The editor lists the tokens your agents carry (a tap adds a rule), offers presets (merge
   requests), and shares rules as JSON. Token rules are kept per browser and site address; none ship by
@@ -271,8 +285,9 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   acts as if it did not exist: its units, districts and computers leave the map (no empty spaces or
   islands), and the units list, counts, spend, event log and map effects leave it out too. A pill on the
   map says what is filtered, with ✕ to clear it.
-- **Settings (⚙ in the top bar)**, remembered per browser: the theme; *pane ids on the map* (off by
-  default); *dim agents that have been quiet longest* (on; see Recency); *pack away agents quiet for
+- **Settings (⚙ in the top bar)**, remembered per browser: the theme; *where agents run, on the map* (off by
+  default: each agent's pane or thread under its name plate);
+  *dim agents that have been quiet longest* (on; see Recency); *pack away agents quiet for
   over a week* (on; see Packed away); *hide characters of agents asleep over an hour* (on; see
   Asleep); *Badges…*, the badge rule editor (see Badges); and *Model characters…* (see Model characters).
 - **Themes.** *Neon city* is the look above.

@@ -1,5 +1,5 @@
 // Where an agent's links open, so tabs do not pile up: one shared tab per kind of link (every agent's web
-// terminal takes turns in it), or the agent's own tab once popped out (to drag to another window), used
+// link, a terminal or a T3 Code thread, takes turns in it), or the agent's own tab once popped out (to drag to another window), used
 // for that agent while it stays open.
 //
 // Tabs are reused by name, which keeps them related to dispatchr: the opened page could send dispatchr's

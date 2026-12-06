@@ -24,21 +24,16 @@ export type StreamItem = { kind: 'event'; event: RostrEvent } | { kind: 'usage';
 
 export type Conn = 'loading' | 'live' | 'reconnecting' | 'error';
 
-export interface Pane {
-  pane_id: string;
-  herdr_name: string | null;
-}
-
-export interface BuzzInfo {
-  identity: string | null;
-  channel: string | null;
-}
-
 const MAX_EVENTS = 5000;
 const REFRESH_DEBOUNCE_MS = 600;
 // last_seen_at moves on every node heartbeat without an event; a slow poll keeps "seen …" and the
 // heartbeat blink honest.
 const POLL_MS = 30_000;
+// Events whose `instance_id` is where the agent runs from then on; the others name an instance it left
+// or failed to start in.
+const BOUND = new Set(['launched', 'resumed', 'adopted', 'agent_restored', 'status_changed', 'links_changed', 'tokens_changed', 'inference_changed']);
+/** The instance (a herdr pane, a T3 Code thread, …) the event shows the agent running in. */
+const boundInstance = (e: RostrEvent) => (BOUND.has(e.type) ? str(e.data.instance_id) : null);
 
 type ChangeListener = () => void;
 type EventListener = (e: RostrEvent) => void;
@@ -76,15 +71,13 @@ class Store {
   agents = new Map<string, Agent>();
   spaces = new Map<string, Space>();
   events: RostrEvent[] = [];
-  /** agent id → its herdr pane, as last reported in the event log (viewers cannot read /contact). */
-  panes = new Map<string, Pane>();
-  /** channel id → Buzz settings from its latest channel_added/channel_changed event. */
-  buzz = new Map<string, BuzzInfo>();
+  /** agent id → the instance the log last showed it running in: when it moves, what was observed of the old one goes. */
+  instances = new Map<string, string>();
   /** agent id → time of its last status change. */
   statusSince = new Map<string, string>();
   /**
    * agent id → when it was last active (ms): started or ended a turn, or spent tokens (live frames, and
-   * usage.ts from the hourly usage, for agents whose status herdr only guesses).
+   * usage.ts from the hourly usage, for agents whose status their host only guesses).
    */
   lastActive = new Map<string, number>();
   /** agent id → its current run (runs.ts): there from when it starts working until it stops for anything but blocked. */
@@ -189,18 +182,17 @@ class Store {
       return [a.id, a];
     }));
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
-    for (const [id, a] of previous) if (!this.all.has(id)) this.forget(id, a.channels);
+    for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));
     this.changed();
   }
 
-  /** Drops what is kept per agent (and for its channels), for one that is gone. */
-  private forget(id: string, channels: readonly Channel[] = this.all.get(id)?.channels ?? []) {
-    this.panes.delete(id);
+  /** Drops what is kept per agent, for one that is gone. */
+  private forget(id: string) {
+    this.instances.delete(id);
     this.statusSince.delete(id);
     this.lastActive.delete(id);
     this.runs.delete(id);
-    for (const c of channels) this.buzz.delete(c.id);
   }
 
   private scheduleRefresh() {
@@ -255,9 +247,9 @@ class Store {
   private receive(e: RostrEvent) {
     if (e.seq <= this.lastSeq) return;
     this.lastSeq = e.seq;
-    const previousPane = e.agent_id ? this.panes.get(e.agent_id)?.pane_id : undefined;
+    const before = e.agent_id ? this.instances.get(e.agent_id) : undefined;
     this.record(e);
-    this.apply(e, previousPane);
+    this.apply(e, before);
     for (const fn of this.eventListeners) fn(e);
     if (e.agent_id || e.node_id) this.scheduleRefresh();
     this.changed();
@@ -268,28 +260,16 @@ class Store {
     if (at > (this.lastActive.get(id) ?? -Infinity)) this.lastActive.set(id, at);
   }
 
-  /** Keeps the event and the facts only the log carries (pane, Buzz identity, status time, run); a retired agent's are dropped. */
+  /** Keeps the event and the facts only the log carries (instance, status time, run); a retired agent's are dropped. */
   private record(e: RostrEvent) {
     this.events.push(e);
     if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
     const d = e.data;
     const id = e.agent_id;
     if (!id) return;
+    const instance = boundInstance(e);
+    if (instance) this.instances.set(id, instance);
     switch (e.type) {
-      case 'address_changed': {
-        const next = obj(d.new);
-        const pane = str(next.pane_id);
-        if (d.type === 'herdr-pane' && pane) this.panes.set(id, { pane_id: pane, herdr_name: str(next.herdr_name) });
-        break;
-      }
-      case 'launched':
-      case 'resumed':
-      case 'renamed':
-      case 'adopted': {
-        const pane = str(d.pane_id);
-        if (pane) this.panes.set(id, { pane_id: pane, herdr_name: str(d.herdr_name) ?? this.panes.get(id)?.herdr_name ?? null });
-        break;
-      }
       case 'status_changed': {
         this.statusSince.set(id, e.at);
         const at = Date.parse(e.at);
@@ -299,23 +279,14 @@ class Store {
         else this.runs.delete(id);
         break;
       }
-      case 'channel_added':
-      case 'channel_changed': {
-        // channel_changed carries the whole channel under `new`; channel_added carries it at the top.
-        const ch = e.type === 'channel_added' ? d : obj(d.new);
-        const cfg = obj(ch.config);
-        const channelId = str(d.channel_id);
-        if (ch.type === 'buzz' && channelId) this.buzz.set(channelId, { identity: str(cfg.identity), channel: str(cfg.channel) });
-        break;
-      }
       case 'agent_retired':
         this.forget(id);
         break;
     }
   }
 
-  /** Patches the snapshot from a live event so the map moves before the refetch lands. */
-  private apply(e: RostrEvent, previousPane?: string) {
+  /** Patches the snapshot from a live event so the map moves before the refetch lands. `before`: the instance the agent ran in until this event. */
+  private apply(e: RostrEvent, before?: string) {
     const d = e.data;
     const agent = e.agent_id ? this.all.get(e.agent_id) : undefined;
     if (e.type.startsWith('node_')) {
@@ -330,6 +301,11 @@ class Store {
     // Creation/adoption events carry desiredRow, not AgentView (no created_at or node_id).
     // New agents enter through the snapshot refetch; only complete records may reach the scene.
     if (!agent) return;
+    // It runs somewhere else now: what was observed of the old instance says nothing about this one. A
+    // start counts as a move unless the log showed it in that instance already.
+    const instance = boundInstance(e);
+    const started = e.type === 'launched' || e.type === 'resumed';
+    if (instance && instance !== before && (before || started)) agent.inference = null;
     switch (e.type) {
       case 'agent_retired':
         this.all.delete(agent.id);
@@ -349,30 +325,21 @@ class Store {
         agent.session_id = session;
         break;
       }
-      case 'inference_changed': {
-        const pane = str(d.pane_id);
-        if (!pane || !Object.hasOwn(d, 'new')) break;
-        agent.inference = inferenceFrom(d.new);
+      case 'inference_changed':
+        if (str(d.instance_id) && Object.hasOwn(d, 'new')) agent.inference = inferenceFrom(d.new);
         break;
-      }
       case 'address_changed': {
-        if (d.type !== 'herdr-pane') break;
-        const next = str(obj(d.new).pane_id), old = str(obj(d.old).pane_id);
-        if (next !== old) agent.inference = null;
-        break;
-      }
-      case 'launched':
-      case 'resumed': {
-        const pane = str(d.pane_id);
-        if (pane && pane !== previousPane) agent.inference = null;
+        // Where the agent runs, in rostr's words: the label follows the event, ahead of the refetch.
+        const ch = agent.channels.find((c) => c.id === d.channel_id);
+        if (ch) ch.label = str(d.label);
         break;
       }
       case 'links_changed':
-        // The event carries the whole new set: the map's menu follows a pane move at once.
+        // The event carries the whole new set: the map's menu follows the agent's move at once.
         agent.links = Object.fromEntries(Object.entries(obj(d.new)).filter((kv): kv is [string, string] => typeof kv[1] === 'string'));
         break;
       case 'tokens_changed':
-        // The whole new set: badges change the moment the plugin reports, not at the refetch.
+        // The whole new set: badges change the moment its host reports, not at the refetch.
         agent.tokens = tokenList(d.new);
         break;
       case 'agent_changed': {
@@ -392,16 +359,19 @@ class Store {
       case 'channel_added': {
         const channelId = str(d.channel_id);
         if (channelId && !agent.channels.some((c) => c.id === channelId)) {
-          const ch: Channel = { id: channelId, type: str(d.type) ?? '?', source: 'configured', state: 'pending' };
+          const ch: Channel = { id: channelId, type: str(d.type) ?? '?', source: 'configured', label: null, state: 'pending' };
           agent.channels = [...agent.channels, ch];
         }
         break;
       }
       case 'channel_removed':
-      case 'channel_gone':
-        agent.channels = agent.channels.filter((c) => c.id !== d.channel_id);
-        if (d.type === 'herdr-pane') agent.inference = null;
+      case 'channel_gone': {
+        const gone = agent.channels.find((c) => c.id === d.channel_id);
+        agent.channels = agent.channels.filter((c) => c !== gone);
+        // Its instance went with it: what was observed there says nothing about the next one.
+        if (gone?.source === 'observed') agent.inference = null;
         break;
+      }
       default:
         if (e.type.startsWith('channel_')) {
           const to = str(d.to);
@@ -419,12 +389,6 @@ class Store {
       if (this.events[i].agent_id === agentId) out.push(this.events[i]);
     }
     return out;
-  }
-
-  /** Any live agent by name, filtered out or not: callers check `agents` for what is on screen. */
-  agentByName(name: string): Agent | undefined {
-    for (const a of this.all.values()) if (a.name === name) return a;
-    return undefined;
   }
 
   agentByPrincipal(principalId: string): Agent | undefined {

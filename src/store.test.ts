@@ -8,7 +8,7 @@ const AT = '2026-10-19T12:00:00Z';
 function agent(id: string): Agent {
   return {
     id, name: id, space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
-    kind: 'omp', launcher: 'herdr', profile: 'omp', cwd: '/work/project', workspace_label: 'project',
+    kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: 'project',
     session_id: null, resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
     principal_id: `principal-${id}`, created_at: AT, retired_at: null, status: 'working', node_state: 'online',
     channels: [], links: {}, tokens: [], artifacts: [], reports_to: null,
@@ -99,7 +99,7 @@ describe('new agents arriving before their snapshot', () => {
     batch.resolve([
       { ...base, seq: 1, type, data: { agent: {
         id: added.id, space_id: added.space_id, space_slug: added.space_slug, name: added.name, kind: added.kind,
-        launcher: added.launcher, profile: added.profile, cwd: added.cwd, workspace_label: added.workspace_label,
+        profile: added.profile, cwd: added.cwd, workspace_label: added.workspace_label,
         session_id: null, resume: true, relaunch_on_exit: false, enabled: true, tags: [], revision: 1, reports_to: null,
       } } },
       { ...base, seq: 2, type: 'status_changed', data: { old: 'idle', new: 'working' } },
@@ -120,7 +120,7 @@ describe('main-session observations', () => {
     const { store } = await liveAgent(initial, [{
       seq: 1, at: AT, space_id: initial.space_id, node_id: initial.node_id, agent_id: initial.id,
       actor_id: null, type: 'inference_changed',
-      data: { old: null, new: observation('claude-opus-5-5', 'max', null), pane_id: 'w1:p1' },
+      data: { old: null, new: observation('claude-opus-5-5', 'max', null), instance_id: 'w1:p1' },
     }]);
     const shown = store.agents.get(initial.id)!;
     expect(castFor(shown)).toBe('pi');
@@ -135,12 +135,12 @@ describe('main-session observations', () => {
     const active = Date.parse(AT) - 7_200_000;
     store.noteActive(initial.id, active);
     const raw = observation('openai-codex/gpt-6.1-sol', 'auto', 'max');
-    await send('inference_changed', { old: null, new: raw, pane_id: 'w1:p1' });
+    await send('inference_changed', { old: null, new: raw, instance_id: 'w1:p1' });
     expect(castFor(store.agents.get(initial.id)!)).toBe('omp');
     expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(0);
     expect(store.agents.get(initial.id)!.inference).toEqual(raw);
     for (const [selector, tier] of [['high', 1], ['xhigh', 2], ['max', 3]] as const) {
-      await send('inference_changed', { old: null, new: observation('claude-opus-5-5', selector, null), pane_id: 'w1:p1' });
+      await send('inference_changed', { old: null, new: observation('claude-opus-5-5', selector, null), instance_id: 'w1:p1' });
       expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(tier);
       expect(castFor(store.agents.get(initial.id)!)).toBe('claude');
     }
@@ -153,13 +153,13 @@ describe('main-session observations', () => {
   it('clears observations immediately and reads only well-formed event pieces', async () => {
     const initial = { ...agent('observed'), kind: 'pi', status: 'idle', inference: observation('gpt-6.1-sol', 'max', null) };
     const { store, send } = await liveAgent(initial);
-    await send('inference_changed', { old: initial.inference, new: null, pane_id: 'w1:p1' });
+    await send('inference_changed', { old: initial.inference, new: null, instance_id: 'w1:p1' });
     expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(0);
     expect(castFor(store.agents.get(initial.id)!)).toBe('pi');
     await send('inference_changed', { old: null, new: {
       model: { id: 'gpt-6.1-sol', provider: 'openai' },
       effort: { configured: 'future-effort', level: 'max', source: 'omp-thinking', reported_at: null },
-    }, pane_id: 'w1:p1' });
+    }, instance_id: 'w1:p1' });
     expect(store.agents.get(initial.id)!.inference).toEqual({
       model: null, effort: { configured: 'future-effort', level: 'max', source: 'omp-thinking', reported_at: null },
     });
@@ -188,47 +188,48 @@ describe('main-session observations', () => {
   it('does not let same-report inference survive a later session replacement without session provenance', async () => {
     const initial = { ...agent('observed'), status: 'idle', session_id: 'session-one' };
     const { store, send } = await liveAgent(initial);
-    await send('inference_changed', { old: null, new: observation('gpt-6.1-sol', 'max', null), pane_id: 'w1:p1' });
+    await send('inference_changed', { old: null, new: observation('gpt-6.1-sol', 'max', null), instance_id: 'w1:p1' });
     await send('session_recorded', { old: 'session-one', new: 'session-two' });
     expect(store.agents.get(initial.id)!.inference).toBeNull();
     expect(store.lastActive.has(initial.id)).toBe(false);
   });
 
-  it('keeps address-only changes but clears evidence on a different pane', async () => {
-    const initial = { ...agent('observed'), status: 'idle', inference: observation('gpt-6.1-sol', 'max', null) };
-    const { store, send } = await liveAgent(initial);
-    await send('address_changed', { type: 'buzz', old: null, new: { pane_id: 'w2:p1' } });
-    await send('address_changed', { type: 'herdr-pane', old: { pane_id: 'w1:p1' }, new: { pane_id: 'w1:p1', herdr_name: 'renamed' } });
+  const pane = { id: 'pane-channel', type: 'herdr-pane', source: 'observed', label: 'w1:p1 · observed', state: 'ok' };
+
+  it('keeps evidence while the agent stays where it runs, under a new label too, and drops it once it runs elsewhere', async () => {
+    const initial = { ...agent('observed'), status: 'idle', channels: [pane], inference: observation('gpt-6.1-sol', 'max', null) };
+    const { store, send } = await liveAgent(initial, [event(1, initial.id, 'links_changed', { old: {}, new: {}, instance_id: 'w1:p1' })]);
+    await send('address_changed', { channel_id: 'pane-channel', type: 'herdr-pane', label: 'w1:p1 · renamed' });
+    expect(store.agents.get(initial.id)!.channels[0].label).toBe('w1:p1 · renamed');
+    await send('tokens_changed', { old: [], new: [], instance_id: 'w1:p1' });
     expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(3);
-    await send('address_changed', { type: 'herdr-pane', old: { pane_id: 'w1:p1' }, new: { pane_id: 'w2:p1' } });
+    await send('tokens_changed', { old: [], new: [], instance_id: 'w2:p1' });
     expect(store.agents.get(initial.id)!.inference).toBeNull();
     expect(store.lastActive.has(initial.id)).toBe(false);
+  });
+
+  it('keeps evidence when the log first says where the agent runs', async () => {
+    const initial = { ...agent('observed'), status: 'idle', inference: observation('gpt-6.1-sol', 'max', null) };
+    const { store, send } = await liveAgent(initial);
+    await send('status_changed', { old: 'idle', new: 'working', instance_id: 'w1:p1' });
+    expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(3);
+    await send('launched', { instance_id: 'w1:p1' });
+    expect(effortTier(store.agents.get(initial.id)!.inference)).toBe(3);
   });
 
   it.each([
     ['status_changed', { old: 'idle', new: 'missing' }],
     ['channel_gone', { type: 'herdr-pane', channel_id: 'pane-channel' }],
-    ['launched', { pane_id: 'w2:p1' }],
-    ['resumed', { pane_id: 'w2:p1' }],
+    ['launched', { instance_id: 'w2:p1' }],
+    ['resumed', { instance_id: 'w2:p1' }],
     ['agent_changed', { changes: { kind: { old: 'omp', new: 'claude' } } }],
     ['agent_changed', { changes: { node_id: { old: 'work-node', new: 'other-node' } } }],
   ] as const)('clears evidence when its binding changes via %s', async (type, data) => {
-    const initial = { ...agent('observed'), status: 'idle', inference: observation('gpt-6.1-sol', 'max', null) };
+    const initial = { ...agent('observed'), status: 'idle', channels: [pane], inference: observation('gpt-6.1-sol', 'max', null) };
     const { store, send } = await liveAgent(initial);
     await send(type, data);
     expect(store.agents.get(initial.id)!.inference).toBeNull();
     expect(store.lastActive.has(initial.id)).toBe(false);
-  });
-});
-
-describe('Buzz identity', () => {
-  it('follows a later change to the channel', async () => {
-    const initial = agent('talker');
-    const channel = (identity: string) => ({ type: 'buzz', config: { identity, channel: 'general' }, ord: 0 });
-    const { store, send } = await liveAgent(initial, [event(1, initial.id, 'channel_added', { channel_id: 'buzz-1', ...channel('a') })]);
-    expect(store.buzz.get('buzz-1')).toEqual({ identity: 'a', channel: 'general' });
-    await send('channel_changed', { channel_id: 'buzz-1', old: channel('a'), new: channel('b') });
-    expect(store.buzz.get('buzz-1')).toEqual({ identity: 'b', channel: 'general' });
   });
 });
 
@@ -308,12 +309,12 @@ describe('overlapping refetches', () => {
 });
 
 describe('agents that are gone', () => {
-  /** Events that leave every kind of per-agent entry: a pane, a status time, activity and a run. */
+  /** Events that leave every kind of per-agent entry: an instance, a status time, activity and a run. */
   const traces = (id: string, seq: number) => [
-    event(seq, id, 'launched', { pane_id: `w1:${id}` }),
+    event(seq, id, 'launched', { instance_id: `w1:${id}` }),
     event(seq + 1, id, 'status_changed', { old: 'idle', new: 'working' }),
   ];
-  const ALL = ['lastActive', 'statusSince', 'runs', 'panes'] as const;
+  const ALL = ['lastActive', 'statusSince', 'runs', 'instances'] as const;
   const NONE: string[] = [];
   /** Which of the store's per-agent maps still hold `id`. */
   const kept = (store: Record<(typeof ALL)[number], ReadonlyMap<string, unknown>>, id: string) => ALL.filter((k) => store[k].has(id));
@@ -350,15 +351,19 @@ describe('agents that are gone', () => {
     expect(store.all.has('one')).toBe(false);
   });
 
-  it('forgets the Buzz settings of a gone agent\'s channels', async () => {
+  it('brings back an agent its host shows again, once a snapshot holds it', async () => {
     const { store } = await import('./store');
-    const buzz = { id: 'buzz-1', type: 'buzz', source: 'configured', state: 'attached' };
-    const added = event(1, 'leaving', 'channel_added', { channel_id: 'buzz-1', type: 'buzz', config: { identity: 'a', channel: 'general' } });
-    const rostr = fakeRostr([{ ...agent('leaving'), channels: [buzz] }, agent('staying')], [added]);
+    const rostr = fakeRostr([agent('thread')]);
     await store.start(rostr.source);
-    expect(store.buzz.has('buzz-1')).toBe(true);
-    rostr.setAgents([agent('staying')]);
-    await store.refresh();
-    expect(store.buzz.has('buzz-1')).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    rostr.setAgents([]);
+    await rostr.send(event(1, 'thread', 'agent_retired', { by: 'node', cause: 'owner', reason: 'settled', instance_id: 'thread-1' }));
+    expect(store.all.has('thread')).toBe(false);
+    rostr.setAgents([agent('thread')]);
+    await rostr.send(event(2, 'thread', 'agent_restored', { by: 'node', instance_id: 'thread-1', agent: { id: 'thread', name: 'thread' } }));
+    expect(store.all.has('thread')).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.all.has('thread')).toBe(true);
+    expect(store.instances.get('thread')).toBe('thread-1');
   });
 });

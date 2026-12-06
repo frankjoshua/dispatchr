@@ -79,7 +79,7 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
     const list = seen();
     const html = list.length
       ? list.map((t) => `<button type="button" class="chip${t.ruled ? ' ruled' : ''}" data-seen-name="${esc(t.name)}" title="${t.ruled ? 'has a rule' : 'add a rule for it'}">${esc(t.name)} <small>×${t.n}</small></button>`).join('')
-      : '<p class="note">None of your agents carries a token yet. They come from plugins on your computers, through rostr.</p>';
+      : '<p class="note">None of your agents carries a token yet. They come from where your agents run (herdr\'s plugins, T3 Code), through rostr.</p>';
     if (html === seenHtml) return;
     el.innerHTML = seenHtml = html;
   }
@@ -117,7 +117,7 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
       <header><h3>BADGES</h3><button type="button" class="mini" data-act="close" aria-label="Close">✕</button></header>
       <p class="note${saveFailed ? ' error' : ''}" data-save-status role="status">${esc(saveMessage)}</p>
       <button type="button" class="chip" data-act="reload"${reloadAvailable ? '' : ' hidden'}>Reload saved rules</button>
-      <p class="note">Tokens are display data that plugins on your computers report for each agent, such as a
+      <p class="note">Tokens are display data reported for each agent by what it runs in (herdr's plugins, T3 Code), such as a
         merge request's state. A rule picks tokens by name (<code>*</code> matches anything) and says how they show
         on the map: <b>alarm</b> pulses and keeps the agent on the map, <b>notice</b> always shows, <b>quiet</b> only up close.
         The first matching rule wins; tokens without one show only in the agent's card.</p>

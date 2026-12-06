@@ -14,10 +14,11 @@ Farm and Lab show the same agents another way.*
 | ![The same org as a neon city: towers on floating islands](docs/neon.webp) | ![The same org as a farm: barns, fields and farmers](docs/farm.webp) | ![The same org as a lab: instrument columns and scientists](docs/lab.webp) |
 
 dispatchr is a client of [rostr](https://github.com/frankjoshua/rostr), a registry for long-running
-coding agents (Claude Code, Codex, Pi, omp) that live in [herdr](https://github.com/herdrdev/herdr)
-terminal panes on one or more computers. rostr knows which agents exist, where, and what each is
-doing; dispatchr reads all of it through rostr's REST API and event stream and draws it. It never
-talks to herdr or the agents itself.
+coding agents (Claude Code, Codex, Pi, omp) on one or more computers: in
+[herdr](https://github.com/herdrdev/herdr) terminal panes, or as threads in
+[T3 Code](https://github.com/pingdotgg/t3code). rostr knows which agents exist, where, and what each
+is doing; dispatchr reads all of it through rostr's REST API and event stream and draws it. It never
+talks to herdr, T3 Code or the agents itself.
 
 Status: v0, observe only. Nothing in it can change anything: it only sends `GET`.
 
@@ -89,11 +90,12 @@ In short:
   the rest dim, and agents quiet for a week are packed away.
 - **Live.** Every rostr event plays on the map as it happens (launches beam in, status changes ring,
   spend flies into the roof as embers, coins, drops or banknotes) and lands in the event log.
-- **Badges.** Plugins on your computers report tokens for an agent (a merge request's state, a
+- **Badges.** Where an agent runs reports tokens for it (a merge request's state, a
   task's title); you decide in ⚙ → Badges… which become badges over its place, with what icon, colour
   and urgency. Artifacts an agent published and schedules that target it show as counts you can open.
 - **Selecting and opening.** Tap an agent anywhere (map, units list, search, event log) to select it
-  everywhere at once; double-tap, or pick it in search, to open its web terminal in a tab that is
+  everywhere at once; double-tap, or pick it in search, to open it where it runs (its web terminal,
+  or its thread in T3 Code) in a tab that is
   reused rather than piling up. **Show info** in its menu opens the unit card: who it reports to,
   its folder, session, model and effort, channels, spend and recent events.
 - **The working loop.** A bar along the bottom lists the agents that need you (done, blocked or
@@ -111,7 +113,7 @@ In short:
 
 | Key | Does |
 |---|---|
-| `/`, `Ctrl+K`, `⌘K` | Search agents; Enter opens the highlighted agent's web terminal |
+| `/`, `Ctrl+K`, `⌘K` | Search agents; Enter opens the highlighted agent's web terminal or thread |
 | `.` `,` | Next and previous agent in the working loop |
 | `>` | Fast forward to the next agent that needs attention |
 | `F` | Fit the map to the agents |
@@ -150,7 +152,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 ## Contract with rostr
 
 - API: rostr's `openapi.yaml` (also served by every rostr server at `GET /openapi.yaml`). dispatchr
-  uses only `GET /v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/agents/{ref}/contact`, `/v1/events`,
+  uses only `GET /v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/events`,
   `/v1/usage`, `/v1/schedules` and `/v1/stream` (log events and `usage` frames). What it needs and the
   API lacks is in [API-GAPS.md](API-GAPS.md).
 - Auth: the viewer's own Tailscale identity at rostr's tailnet address (direct mode), or a bearer

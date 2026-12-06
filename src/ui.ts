@@ -1,7 +1,9 @@
 import {
-  STATUS_ORDER, ago, basename, buzzLabel, channelColor, clock, describe, esc, kindOf, linksOf, nodeStateOf, shortNameHtml, spaceColor,
-  statusIcon, statusOf, wholeNameHtml, type LinkLook,
+  STATUS_ORDER, ago, basename, channelColor, clock, describe, esc, hostOf, kindOf, linksOf, nodeStateOf, shortNameHtml,
+  spaceColor, statusIcon, statusOf, wholeNameHtml, type LinkLook,
 } from './format';
+import { agentByRef, refOf } from './agent-ref';
+import { hostVersion, launches, runsIn } from './hosts';
 import type { MapTap, MapView } from './map';
 import type { api } from './api';
 import { ledger, mountCounter, usageBlock } from './spend';
@@ -22,7 +24,7 @@ import { DIMMEST } from './recency';
 import { painterFor } from './painters';
 import { castFor, characterIdFor } from './inference';
 import { THEMES, theme } from './theme';
-import type { Agent, ContactChannel, InferenceEffort, InferenceModel, RostrEvent } from './types';
+import type { Agent, InferenceEffort, InferenceModel, RostrEvent } from './types';
 import { usage } from './usage';
 import { currentScheduleCounts, schedules } from './schedule-store';
 import { mountUpcoming } from './schedule-panel';
@@ -58,7 +60,7 @@ function observationSource(value: InferenceModel | InferenceEffort | null | unde
 
 const FEED_MAX = 300;
 
-export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>) {
+export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   const stats = $('#stats'), conn = $('#conn'), nodes = $('#nodes'), nodesCount = $('#nodes-count');
   const roster = $('#roster'), unitsCount = $('#units-count'), card = $('#card'), feed = $('#feed'), ledgerEl = $('#ledger');
   const badgesDialog = $('#badges-dialog');
@@ -70,18 +72,9 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
   const navigationOrder = () => searchAgents(store.all.values(), '', store.lastActive, Date.now()).map((agent) => agent.id);
   /** Whether the unit card is open (Show info); it shows the selected agent. */
   let cardOpen = false;
-  /** The agent the card shows, whose address book and hourly spend are loaded; null while it is closed. */
+  /** The agent the card shows, whose hourly spend is loaded; null while it is closed. */
   let cardFor: string | null = null;
   let feedSeq = 0;
-  /** agent id → its address book; null when this token may not read it. */
-  const contacts = new Map<string, ContactChannel[] | null>();
-
-  function loadContact(id: string) {
-    source.contact(id).then((book) => {
-      contacts.set(id, book);
-      if (cardFor === id) renderCard();
-    }).catch(() => { /* network trouble shows in the connection badge; the card keeps the event-log view */ });
-  }
 
   // Live updates come several times a second: rewriting an unchanged panel would swap its controls out
   // from under a finger and lose the tap, so each part is only redrawn when its content differs. A
@@ -142,8 +135,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
       else if (move === 'step') loopState.step(selected, navigationOrder());
     }
     map.select(selected);
-    const name = selected ? store.agents.get(selected)?.name : null;
-    history.replaceState(null, '', name ? `#agent=${encodeURIComponent(name)}` : location.pathname + location.search);
+    const agent = selected ? store.agents.get(selected) : undefined;
+    history.replaceState(null, '', agent ? `#agent=${encodeURIComponent(refOf(agent, store.all.values()))}` : location.pathname + location.search);
     markSelectedRows();
     if (!selected) cardOpen = false;
     syncCard();
@@ -162,15 +155,15 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
     if (shown !== cardFor) {
       cardFor = shown;
       usage.watch(shown);
-      if (shown) loadContact(shown);
     }
     document.body.classList.toggle('has-card', cardOpen);
     renderCard();
   }
 
   // ─── unit menu: a tap on a unit, its place or its name plate selects it and opens a small menu beside
-  // it: Show info (the card) and the agent's links (rostr fills them from its computer's [links]); a tap
-  // on a count badge selects it and opens what it counts. A double tap opens its web terminal at once.
+  // it: Show info (the card) and the agent's links (its computer fills them); a tap on a count badge
+  // selects it and opens what it counts. A double tap opens its `web` link at once: its web terminal, or
+  // its thread in T3 Code.
   // A tap on open ground clears the selection (and closes the card).
 
   const menu = $('#unit-menu');
@@ -375,7 +368,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
   function fromHash(move: LoopMove = 'jump') {
     const m = /agent=([^&]+)/.exec(location.hash);
     if (!m) return;
-    const a = store.agentByName(decodeURIComponent(m[1]));
+    const a = agentByRef(decodeURIComponent(m[1]), store.all.values());
     if (a) flyTo(a.id, move);
   }
 
@@ -417,9 +410,10 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
       const st = nodeStateOf(n.state);
       const agents = [...store.agents.values()].filter((a) => a.node_id === n.id);
       const up = agents.filter((a) => statusOf(a.status).up).length;
+      const host = hostVersion(n.host, n.versions);
       return `<div class="node" style="--c:${st.c}">
         <i class="dot"></i>
-        <div><b>${esc(n.name)}</b><small>${esc(st.label)} · seen <time data-at="${esc(n.last_seen_at ?? '')}">${ago(n.last_seen_at)}</time> ago${n.versions?.herdr ? ` · herdr ${esc(n.versions.herdr)}` : ''}</small></div>
+        <div><b>${esc(n.name)}</b><small>${esc(st.label)} · seen <time data-at="${esc(n.last_seen_at ?? '')}">${ago(n.last_seen_at)}</time> ago${host ? ` · ${esc(host)}` : ''}</small></div>
         <span class="num"><b>${up}</b><small>/${agents.length} up</small></span>
       </div>`;
     }).join('');
@@ -632,20 +626,15 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
     const k = kindOf(a.kind), st = statusOf(a.status);
     const team = store.reports(a.id), links = linksOf(a);
     const goto = (b: Agent) => `<button type="button" class="goto" data-goto="${esc(b.id)}" data-k="goto/${esc(b.id)}" style="--s:${statusOf(b.status).c}"><i></i>${esc(b.name)}</button>`;
-    const pane = store.panes.get(a.id);
+    const host = hostOf(a.node_id), where = runsIn(a);
     const since = store.statusSince.get(a.id);
     const space = store.spaces.get(a.space_id);
     const node = store.nodes.get(a.node_id);
+    // rostr starts and restarts agents only where the host lets it: elsewhere there is no policy to show.
+    const policy = launches(node?.host);
     const scheduleCount = currentScheduleCounts().get(a.id) ?? 0;
-    // The address book when this token may read it; else what the event log told us.
-    const book = contacts.get(a.id);
-    const channels = (book ?? a.channels).map((c) => {
-      const shown = book ? (book.find((b) => b.id === c.id)?.display?.text ?? null) : null;
-      const fallback = c.type === 'buzz' ? `buzz · ${esc(buzzLabel(a) ?? '?')}` : c.type === 'herdr-pane' ? `pane${pane ? ` · ${esc(pane.pane_id)}` : ''}` : esc(c.type);
-      const label = shown ? `${esc(c.type)} · ${esc(shown)}` : fallback;
-      return `<li><i style="background:${channelColor(c.state)}"></i>${label}<small>${esc(c.state)} · ${esc(c.source)}</small></li>`;
-    }).join('') || '<li class="empty">none</li>';
-    const bookNote = book === null ? '<p class="note">pane and Buzz names from the event log · the address book needs member access</p>' : '';
+    const channels = a.channels.map((c) =>
+      `<li><i style="background:${channelColor(c.state)}"></i>${esc(c.type)}${c.label ? ` · ${esc(c.label)}` : ''}<small>${esc(c.state)} · ${esc(c.source)}</small></li>`).join('') || '<li class="empty">none</li>';
     const events = store.agentEvents(a.id, 25).map((e) => feedItem(e)).join('') || '<li class="empty">no events in the log</li>';
     const scrolled = [...card.querySelectorAll<HTMLElement>('.body > *, .recent ol')].map((el) => el.scrollTop);
     const redrawn = draw(card, `
@@ -665,18 +654,18 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
           ${a.reports_to ? `<dt>reports to</dt><dd>${reportsTo(a)}</dd>` : ''}
           ${team.length ? `<dt>team</dt><dd class="team">${team.map(goto).join('')}</dd>` : ''}
           <dt>folder</dt><dd class="path" title="${esc(a.cwd)}">${esc(a.cwd)}</dd>
-          <dt>pane</dt><dd>${pane ? `<code>${esc(pane.pane_id)}</code>${pane.herdr_name ? ` · ${esc(pane.herdr_name)}` : ''}` : '<span class="dim">not reported</span>'}</dd>
-          <dt>computer</dt><dd>${esc(a.node_name)} <span style="color:${nodeStateOf(node?.state ?? a.node_state).c}">${esc(nodeStateOf(node?.state ?? a.node_state).label)}</span></dd>
+          <dt>${esc(host.instance)}</dt><dd>${where ? `<code>${esc(where)}</code>` : '<span class="dim">not reported</span>'}</dd>
+          <dt>computer</dt><dd>${esc(a.node_name)} <span style="color:${nodeStateOf(node?.state ?? a.node_state).c}">${esc(nodeStateOf(node?.state ?? a.node_state).label)}</span>${host.name ? ` · ${esc(host.name)}` : ''}</dd>
           <dt>session</dt><dd class="path" title="${esc(a.session_id ?? '')}">${a.session_id ? esc(basename(a.session_id)) : '<span class="dim">none recorded</span>'}</dd>
           <dt>observed model</dt><dd>${rawObservation(a.inference?.model?.id)}${observationSource(a.inference?.model)}</dd>
           <dt>provider</dt><dd>${rawObservation(a.inference?.model?.provider)}</dd>
           <dt>configured effort</dt><dd>${rawObservation(a.inference?.effort?.configured)}</dd>
           <dt>reported effort</dt><dd>${rawObservation(a.inference?.effort?.level)}${observationSource(a.inference?.effort)}</dd>
-          <dt>launch</dt><dd>${esc(a.launcher)} · profile <code>${esc(a.profile)}</code>${a.workspace_label ? ` · label ${esc(a.workspace_label)}` : ''}</dd>
-          <dt>policy</dt><dd>${a.enabled ? 'enabled' : 'disabled'} · ${a.resume ? 'resumes its session' : 'fresh start'} · ${a.relaunch_on_exit ? 'relaunches on exit' : 'stays down on exit'}</dd>
+          <dt>profile</dt><dd><code>${esc(a.profile)}</code>${a.workspace_label ? ` · workspace ${esc(a.workspace_label)}` : ''}</dd>
+          ${policy ? `<dt>policy</dt><dd>${a.enabled ? 'enabled' : 'disabled'} · ${a.resume ? 'resumes its session' : 'fresh start'} · ${a.relaunch_on_exit ? 'relaunches on exit' : 'stays down on exit'}</dd>` : ''}
           ${a.tags.length ? `<dt>tags</dt><dd>${a.tags.map((t) => `<code>${esc(t)}</code>`).join(' ')}</dd>` : ''}
           ${a.notes ? `<dt>notes</dt><dd>${esc(a.notes)}</dd>` : ''}
-          <dt>channels</dt><dd><ul class="chans">${channels}</ul>${bookNote}</dd>
+          <dt>channels</dt><dd><ul class="chans">${channels}</ul></dd>
         </dl>
         <div class="recent"><h3>RECENT EVENTS</h3><ol>${events}</ol></div>
       </div>`);
@@ -1106,7 +1095,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
     if (feedStale) { feedStale = false; feed.innerHTML = ''; feedSeq = 0; }
     renderFilter();
     if (selected && !store.agents.has(selected)) select(null);
-    if (!menu.hidden) renderMenu(); // links follow the agent's pane
+    if (!menu.hidden) renderMenu(); // links follow the agent to where it runs
     artifactPanel.update(store.agents.get(artifactPanel.agentId ?? ''));
     map.refresh();
     renderStats();
@@ -1121,7 +1110,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
     if (!hashApplied && store.agents.size) { hashApplied = true; fromHash('step'); }
   });
   store.onEvent((e) => {
-    if (!store.visible(e)) return; // filtered out: no effect, no count, no address-book reload
+    if (!store.visible(e)) return; // filtered out: no effect, no count
     map.event(e);
     // While the event log is folded away, its rail counts what arrived and pulses.
     if (folds.has('left') && !describe(e).quiet) {
@@ -1131,8 +1120,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'contact' | 'me'>
       void railLeft.offsetWidth;
       railLeft.classList.add('ping');
     }
-    // A channel or pane change makes the open card's address book stale.
-    if (e.agent_id && e.agent_id === cardFor && contacts.get(e.agent_id) !== null) loadContact(e.agent_id);
   });
   usage.onChange(() => {
     map.refresh();

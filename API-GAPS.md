@@ -3,27 +3,8 @@
 What dispatchr needs from [rostr](https://github.com/frankjoshua/rostr) that its API (`openapi.yaml`
 there, also served by every rostr server at `GET /openapi.yaml`) does not offer yet, with the
 workaround in place. Each item is a proposal for rostr; dispatchr works around it until rostr ships it.
-
-## 1. Viewers cannot see where an agent lives (pane, Buzz identity)
-
-- **What:** a viewer token gets `GET /v1/agents/{ref}/contact` → 403 (`contact` needs member), and
-  `GET /v1/agents` only returns `ChannelSummary` (`id, type, source, state`). So an observer cannot show
-  an agent's pane (`w8E:p1`) or its Buzz identity, though both are in the event log it can read.
-- **Why:** the observer's core view is "this agent, in this pane, on this Buzz channel". The address
-  itself is not a capability; the commands (`display.commands`) and channel `config` are.
-- **Shape wanted:** a display label on the summary, visible to viewers, without config or commands:
-
-  ```yaml
-  ChannelSummary:
-    properties:
-      id, type, source, state: …           # as today
-      label: { type: [string, 'null'] }    # e.g. "w8E:p1 · dispatchr", "Buzz #ops"
-  ```
-
-- **Workaround:** dispatchr reads the label from the log: the pane from `address_changed` (herdr-pane
-  `new.pane_id`, `new.herdr_name`) and `launched`/`resumed`/`renamed`/`adopted` (`pane_id`); the Buzz
-  identity from `channel_added` and `channel_changed` (`config.identity`). It still calls `/contact` and uses its
-  `display.text` when the token is allowed to.
+A gap keeps its number, and leaves this list when rostr closes it: 1 (a display label for where an agent
+runs and for each channel) and 8 (agents outside herdr, such as T3 Code threads) are closed.
 
 ## 2. No way to read the newest events first
 
@@ -59,12 +40,13 @@ workaround in place. Each item is a proposal for rostr; dispatchr works around i
 
 ## 5. Event payloads are untyped in the contract
 
-- **What:** `Event.data` is `{ type: object, description: Type-specific }`.
-- **Why:** a client reads `pane_id`, `new`/`old`, `to`, `config.identity`, `herdr_name`, `continued`…
-  from the payloads; today those names come from reading the server and node code.
+- **What:** `Event.data` is `{ type: object }`, described in prose, with a schema for only a few types
+  (`inference_changed`, an expired `agent_retired`, schedule events).
+- **Why:** a client reads `instance_id`, `new`/`old`, `to`, `label`, `name`, `reason`, `continued`…
+  from the payloads; a field renamed or left out of the prose is only found when it stops showing.
 - **Shape wanted:** a `oneOf` (discriminated by `type`) of per-type data schemas, at least for
   `status_changed`, `launched`/`resumed`/`exited`/`renamed`, `address_changed`, `channel_*`,
-  `session_recorded`, `node_*`.
+  `agent_retired`, `agent_restored`, `session_recorded`, `node_*`.
 - **Workaround:** dispatchr reads every payload field through guards (`src/data.ts`) and shows a
   generic line for anything it does not recognise.
 
@@ -74,7 +56,7 @@ workaround in place. Each item is a proposal for rostr; dispatchr works around i
   `/v1/usage?by=session` shows the sessions they are spending in. Neither says which session is the
   agent's current one.
 - **Why:** dispatchr shows the current session's spend; a finished session is cleared.
-- **Shape wanted:** the session the node last saw in the agent's pane on `AgentView` (e.g.
+- **Shape wanted:** the session the node last saw where the agent runs on `AgentView` (e.g.
   `current_session`), or `current: true` on usage rows grouped `by=session`.
 - **Workaround:** the recorded `session_id` when there is one, else the session with the newest usage
   hour: the last 7 days in one query for all agents, then the whole retention, per agent, for agents
@@ -104,29 +86,18 @@ workaround in place. Each item is a proposal for rostr; dispatchr works around i
   Model-character assignments use the same browser-only fallback, explicitly approved for this
   feature, until rostr provides per-principal preferences.
 
-## 8. Agents that run outside herdr cannot be shown (T3 Code threads)
+## 9. Whether a host reports spend is not stated
 
-- **What:** rostr knows only agents in herdr panes, and its API speaks herdr's words: events carry
-  `pane_id` and `herdr_name`, an agent's `kind` is one of four programs and its `launcher` is always
-  `herdr`. Agents that run elsewhere, such as threads in [T3 Code](https://github.com/pingdotgg/t3code),
-  are invisible to it.
-- **Why:** an observer shows every agent a person runs, whatever hosts it: a new T3 thread as a new
-  unit, gone when the thread is settled, archived or deleted, and opening that thread on a double tap.
-- **Shape wanted:** rostr watches each kind of host through an adapter on the computer (T3 Code through
-  the MCP endpoint it offers outside programs), and the API names nothing host-specific:
+- **What:** an agent without usage rows may have spent nothing yet, or run in a host that reports no
+  spend at all (T3 Code gives none per thread). `GET /v1/usage` and `Node.host` look the same for both.
+- **Why:** "nothing spent" and "not known" are different facts, and an observer should say which. The
+  same goes for effort, which T3 Code does not report either.
+- **Shape wanted:** beside `can` (what rostr can ask of the host), what rostr reads of the agents there:
 
   ```yaml
-  Node:
-    host: { type: string }               # the system this computer's agents run in: herdr, t3code, …
-  Agent:
-    kind: string                         # an open id (claude, codex, omp, opencode, …); `launcher` goes away
-    links: { web: … }                    # on a T3 agent: its thread in T3's web app
-  ChannelSummary:
-    label: string | null                 # §1, for a pane and a thread alike
-  Event.data:
-    instance_id: string                  # where `pane_id` was
+  NodeHost:
+    reads: [usage, model, effort]        # t3code: [model]
   ```
 
-  `agent_retired` gains the reasons `settled`, `archived` and `deleted`; `agent_restored` brings back the
-  agent of a thread that was reopened.
-- **Workaround:** none. T3 Code threads do not show; dispatchr never talks to T3 itself.
+- **Workaround:** the unit card says "no spend reported for this session", which is true of both, and
+  shows an unreported effort as unknown.

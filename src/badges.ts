@@ -1,4 +1,4 @@
-// Badges: an agent's tokens (display data its computer's plugins report, relayed by rostr without
+// Badges: an agent's tokens (display data its host reports, relayed by rostr without
 // interpretation; GLOSSARY.md) shown the way the viewer's rules say. Nothing here knows what any token
 // means: "mr_failed is a red alarm" is a rule a viewer writes (settings), not code.
 

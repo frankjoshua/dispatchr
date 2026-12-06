@@ -1,5 +1,6 @@
 import { obj, str } from './data';
-import { DEAD, GHOST, buzzLabel, channelColor, kindOf, nodeStateOf, rgba, statusOf, type Kind } from './format';
+import { DEAD, GHOST, channelColor, kindOf, nodeStateOf, rgba, statusOf, type Kind } from './format';
+import { runsIn } from './hosts';
 import { painterFor, type Paint } from './painters';
 import { pal, theme } from './theme';
 import { presence } from './presence-state';
@@ -1235,7 +1236,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   function chipWidth(s: string): number {
     let w = chipWidths.get(s);
     if (w === undefined) {
-      // Pane ids and Buzz names come and go: start over rather than keep every one ever shown.
+      // Chip texts (where an agent runs, its Buzz channel) come and go: start over rather than keep every one ever shown.
       if (chipWidths.size >= 512) chipWidths.clear();
       ctx.font = CHIP_FONT;
       w = ctx.measureText(s).width;
@@ -1528,7 +1529,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     statusIcon(s, p.x, p.y - (art()?.unitH ?? UNIT_H) * cam.z - 6);
   }
 
-  /** The name plate under the unit (on the empty spot when asleep), and its pane and Buzz chips up close. */
+  /** The name plate under the unit (on the empty spot when asleep), and up close its chips: where it runs, and its Buzz channel. */
   function unitPlate(s: Slot) {
     const z = cam.z;
     const p = w2s(unitIso(s));
@@ -1542,10 +1543,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     plateHitBoxes[k] = p.x - plate.w / 2; plateHitBoxes[k + 1] = top; plateHitBoxes[k + 2] = p.x + plate.w / 2; plateHitBoxes[k + 3] = below;
     if ((z >= 0.75 || loudOf(s)) && !asleep(s)) {
       const m = pal().map;
-      const pane = settings.mapDetails ? store.panes.get(id)?.pane_id : undefined;
+      // Where it runs, unless that only repeats the name above it (a thread is named by its title).
+      const where = settings.mapDetails ? runsIn(s.agent) : null;
+      const pane = where !== s.agent.name ? where : null;
       const ch = s.agent.channels.find((c) => c.type === 'buzz');
-      const label = ch ? buzzLabel(s.agent) : null;
-      const buzz = label ? `📣 ${label}` : '';
+      const buzz = ch ? ch.label ?? '📣 buzz' : '';
       const paneW = pane ? chipWidth(pane) + 14 : 0, buzzW = buzz ? chipWidth(buzz) + 14 : 0;
       let x = p.x - (paneW + buzzW) / 2;
       if (pane) { chip(pane, x + paneW / 2 - 2, below + 9, m.pane); x += paneW; }
@@ -1837,15 +1839,17 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       case 'resumed': {
         const verb = e.type === 'launched' ? 'LAUNCHED' : 'RESUMED';
         warp(GREEN); beam(GREEN); float(`▲ ${verb}`, GREEN);
-        showBanner(verb, `${name}${str(d.pane_id) ? ` · ${str(d.pane_id)}` : ''}`, GREEN);
+        showBanner(verb, name, GREEN);
         break;
       }
       case 'agent_created':
-      case 'adopted': {
+      case 'adopted':
+      case 'agent_restored': {
         const worker = str(d.reason) === 'worktree';
-        const title = worker ? 'NEW WORKER' : e.type === 'adopted' ? 'ADOPTED' : 'NEW AGENT';
+        const title = worker ? 'NEW WORKER' : e.type === 'adopted' ? 'ADOPTED' : e.type === 'agent_restored' ? 'BACK' : 'NEW AGENT';
         warp(CYAN); float(`✚ ${title}`, CYAN);
-        showBanner(title, name || str(obj(d.agent).name) || '', CYAN);
+        // Not on the map yet (it enters with the next snapshot): the event names it.
+        showBanner(title, str(obj(d.agent).name) ?? name, CYAN);
         break;
       }
       case 'reports_to_changed': {
@@ -1873,7 +1877,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       }
       case 'renamed':
       case 'relabeled':
-        flash('#7aa8ff'); float(`✎ ${str(d.herdr_name) ?? str(d.workspace_label) ?? 'renamed'}`, '#7aa8ff');
+        flash('#7aa8ff'); float(`✎ ${str(d.name) ?? str(d.label) ?? 'renamed'}`, '#7aa8ff');
         break;
       case 'address_changed':
         beam('#7aa8ff'); float('⇢ new address', '#7aa8ff');
