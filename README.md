@@ -6,7 +6,9 @@ who is working and for how long, who is blocked and waiting on you, who just fin
 
 ## Try it
 
-With [Node.js](https://nodejs.org/) 22.12+, 24, or 26+ and npm, run this from the checkout:
+[Try the live demo](https://frankjoshua.github.io/dispatchr/) in your browser.
+
+To run it yourself, use [Node.js](https://nodejs.org/) 22.12+, 24, or 26+ and npm from the checkout:
 
 ```bash
 npm ci && npm run demo
