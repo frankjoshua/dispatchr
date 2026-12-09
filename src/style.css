@@ -183,6 +183,14 @@ code { font-family: var(--mono); font-size: 0.95em; color: var(--head); }
   grid-template-areas: 'top top top' 'left map right' 'left card right';
 }
 
+body.demo { display: flex; flex-direction: column; height: 100dvh; }
+body.demo #app { flex: 1; height: auto; min-height: 0; }
+body.demo #who { display: none; }
+#demo-banner {
+  margin: 0; padding: max(5px, env(safe-area-inset-top)) 8px 5px;
+  background: #ffdd80; color: #251900; text-align: center;
+}
+
 /* ─── chunky buttons: one look per theme, a pressed state for all */
 
 .fold, .card .close, .mapctl button, .theme select, .settings-btn, .filter-menu .clear {

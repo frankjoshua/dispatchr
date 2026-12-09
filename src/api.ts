@@ -9,7 +9,7 @@ import type { Agent, Me, RNode, RostrEvent, Space, UsageFrame, UsagePage } from 
 // proxy and its token. It implements the store, usage and schedule source contracts; main.ts plugs
 // it into the store, usage, schedules and the panels.
 
-const BASE = (import.meta.env.VITE_ROSTR_URL ?? '').replace(/\/+$/, '');
+const BASE = /* @__PURE__ */ (import.meta.env.VITE_ROSTR_URL ?? '').replace(/\/+$/, '');
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, detail: string) {

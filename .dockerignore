@@ -6,5 +6,6 @@
 .github
 node_modules
 dist
+dist-demo
 docs
 *.log

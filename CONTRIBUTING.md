@@ -4,13 +4,8 @@ Thanks for looking. dispatchr is small and opinionated; these are the rules it i
 
 ## Set up
 
-Node 22 (see `.nvmrc`) and a [rostr](https://github.com/frankjoshua/rostr) server to watch:
-
-```bash
-npm ci
-cp .env.example .env     # how to reach rostr
-npm run dev              # http://localhost:5180
-```
+For local UI work without a server, see [Try it](README.md#try-it). To use your own rostr server,
+follow [Run it](README.md#run-it).
 
 For development, watch a rostr you can afford to break rather than a real one: start a server of your
 own as rostr's README describes and point the dev server at it with `ROSTR_URL` and `ROSTR_TOKEN`.
@@ -21,13 +16,15 @@ Before opening a pull request:
 
 ```bash
 npm test                 # the game rules' unit tests
-npm run build            # type-checks, then builds
+npm run build            # type-checks, then builds the live site
+npm run build:demo       # type-checks, then builds the static demo
 ```
 
 ## What dispatchr is
 
-- **A pure rostr client, view only.** Everything on screen comes from rostr's REST API and
-  `GET /v1/stream`. It never talks to herdr, the agents or Buzz, and it only sends `GET`.
+- **A pure rostr client, view only.** Live mode uses rostr's REST API and `GET /v1/stream`. The offline
+  demo feeds fictional records through the same source interfaces. Neither talks to herdr, the
+  agents or Buzz.
 - **What the API lacks goes in [API-GAPS.md](API-GAPS.md)** (what, why, the shape wanted) as a
   proposal for rostr, with the workaround used here until rostr ships it.
 - **Game mechanics are derived, never invented.** Height, light, sleep, badges and the working loop

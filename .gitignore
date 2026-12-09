@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-demo/
 *.log
 
 # How to reach rostr, possibly with a token: never committed (.env.example is the template).
