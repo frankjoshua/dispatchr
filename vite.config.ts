@@ -11,6 +11,13 @@ import { defineConfig, loadEnv, type Connect, type Plugin, type ProxyOptions } f
 //   the token sees: for throwaway servers and a rostr without a tailnet address.
 // Only GET goes through either way: dispatchr is view-only.
 export default defineConfig(({ mode }) => {
+  if (mode === 'demo') {
+    return {
+      base: './',
+      build: { outDir: 'dist-demo' },
+      preview: { port: 5180, strictPort: true },
+    };
+  }
   const env = loadEnv(mode, '.', ['ROSTR_', 'DISPATCHR_', 'VITE_']);
   // Where the built site lives on its host, e.g. `/map/` on rostr's own tailnet address (same origin:
   // the browser's /v1 calls go straight to rostr, no CORS). Default: the root.
@@ -27,7 +34,7 @@ export default defineConfig(({ mode }) => {
       preview: { port: 5180, strictPort: true, allowedHosts },
     };
   }
-  if (!env.ROSTR_URL) throw new Error('Set VITE_ROSTR_URL (rostr on your tailnet) or ROSTR_URL and ROSTR_TOKEN: copy .env.example to .env');
+  if (!env.ROSTR_URL) throw new Error('For live agents, copy .env.example to .env and set VITE_ROSTR_URL or ROSTR_URL + ROSTR_TOKEN. No rostr server? Run npm run demo.');
   const auth: Record<string, string> = env.ROSTR_TOKEN ? { authorization: `Bearer ${env.ROSTR_TOKEN}` } : {};
   const proxy: Record<string, ProxyOptions> = {
     '/v1': {

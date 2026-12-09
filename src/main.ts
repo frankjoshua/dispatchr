@@ -11,16 +11,23 @@ import './style.css';
 import './lab.css';
 import './cubicles.css';
 import { api } from './api';
+import { createDemoSource } from './demo';
 import { createMap } from './map';
 import { store } from './store';
 import { mountUi } from './ui';
 import { usage } from './usage';
 import { schedules } from './schedule-store';
 
-// The composition root: the HTTP adapter is plugged into what reads through it (store, usage, schedules, ui).
+// Both sources plug into the same stores and UI.
+const demo = import.meta.env.MODE === 'demo';
+if (demo) {
+  document.body.classList.add('demo');
+  document.getElementById('demo-banner')?.removeAttribute('hidden');
+}
+const source = demo ? createDemoSource() : api;
 const mapEl = document.getElementById('map');
 if (!mapEl) throw new Error('missing #map');
-const ui = mountUi(createMap(mapEl, (id, at) => ui.tap(id, at)), api);
-usage.start(api);
-store.start(api);
-schedules.start(api);
+const ui = mountUi(createMap(mapEl, (id, at) => ui.tap(id, at)), source);
+usage.start(source);
+store.start(source);
+schedules.start(source);

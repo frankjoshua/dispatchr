@@ -4,6 +4,17 @@ A game-like place to watch your coding agents work. Each computer is an island, 
 building with its character out front, and what they are doing right now is something you can see:
 who is working and for how long, who is blocked and waiting on you, who just finished.
 
+## Try it
+
+With [Node.js](https://nodejs.org/) 22.12+, 24, or 26+ and npm, run this from the checkout:
+
+```bash
+npm ci && npm run demo
+```
+
+Open **http://localhost:5180**. Watch the fictional org below work, block, finish and spend.
+No rostr server, token or `.env` needed. Use **Settings → Theme** to change the look.
+
 ![dispatchr's Cubicles theme: two office floors of a made-up org, departments as carpeted areas, each agent a cubicle with its worker, name plates and merge-request badges over the desks, the units list on the right and the event log on the left](docs/cubicles.webp)
 
 *A made-up org: two computers, three spaces, teams with their leads. The Cubicles theme; Neon city,
@@ -24,26 +35,26 @@ Status: v0, observe only. Nothing in it can change anything: it only sends `GET`
 
 ## Run it
 
-You need Node 22 (22.12 or newer), 24, or 26+ and a rostr server to watch, with at least one computer
-enrolled and agents on it.
+To watch real agents, you also need access to a running [rostr](https://github.com/frankjoshua/rostr)
+server with at least one enrolled computer and visible agents. If you don't have one, use the demo above.
 
-```bash
-npm ci
-cp .env.example .env      # how to reach rostr: VITE_ROSTR_URL, or ROSTR_URL + ROSTR_TOKEN
-npm run dev               # http://localhost:5180
-```
+1. Run `npm ci` in the checkout (skip this if you already ran the demo).
+2. Run `cp .env.example .env`, then **edit `.env`** and fill in one of the two configurations below.
+   The blank template cannot start the live app.
+3. Stop the demo if it's running, then run `npm run dev` and open **http://localhost:5180** in your browser.
 
 Two ways to reach rostr, never both:
 
-- **Direct, as yourself** (`VITE_ROSTR_URL` = rostr's tailnet address, where `tailscale serve` names
-  every visitor): the browser calls rostr there and each person sees what their own grants allow; the
-  settings menu (⚙) says who rostr takes you for. No token anywhere, and the dev server proxies nothing.
-  rostr must list dispatchr's origins (each address it is opened at, e.g. `http://localhost:5180`) in
-  its `ROSTR_CORS_ORIGINS`.
-- **Through a token** (`ROSTR_URL` + `ROSTR_TOKEN`, a viewer token is enough): the dev server proxies
-  `GET /v1/*` to rostr and adds `Authorization: Bearer $ROSTR_TOKEN` there, so the token never reaches
-  the browser and no CORS is needed; other methods get 404. Everyone using dispatchr then sees what the
-  token sees. `/v1/stream` to an `https` rostr goes over HTTP/2 (see [API-GAPS.md](API-GAPS.md) §4).
+- **Direct, as yourself:** Set `VITE_ROSTR_URL` to the full rostr URL (including `https://`) served
+  to your tailnet. Leave `ROSTR_URL` and `ROSTR_TOKEN` blank. Open dispatchr in a browser that can
+  reach that tailnet. rostr must include the exact dispatchr origin, `http://localhost:5180` by
+  default, in its server-side `ROSTR_CORS_ORIGINS`. Each viewer sees what their own grants allow;
+  **Settings** shows who rostr takes you for.
+- **Through a token:** Leave `VITE_ROSTR_URL` blank and set `ROSTR_URL` to the full rostr URL as seen
+  from the machine running `npm run dev`. Set `ROSTR_TOKEN` to a bearer token from that server;
+  a viewer token is enough. The dev server proxies `GET /v1/*` with that token, so no CORS setting
+  is needed and everyone using dispatchr sees what the token sees. `/v1/stream` to an `https` rostr
+  goes over HTTP/2 (see [API-GAPS.md](API-GAPS.md) §4).
 
 To open it from other devices on a tailnet, put the dev server behind `tailscale serve`
 (`tailscale serve --bg --https=<port> http://127.0.0.1:5180`), add the machine's tailnet name to
@@ -72,6 +83,9 @@ address it was built with.
   no CORS origin is needed.
 
 Either way every viewer is who Tailscale says they are and sees only their own grants.
+
+To host the fictional org instead, run `npm run build:demo` and serve the contents of `dist-demo/`
+as a static site. The same output works at `/` or under a subdirectory, with no rostr configuration.
 
 ## What you see
 
@@ -142,8 +156,8 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 - **Panels:** `src/ui.ts` (top bar, lists, unit menu and card) · `src/loop-bar.ts` · `src/spend.ts` ·
   `src/schedule-panel.ts` (Upcoming) · `src/artifact-panel.ts` · `src/badge-editor.ts` ·
   `src/legend.ts` · `src/model-character-editor.ts` · `src/tabs.ts` (shared and own tabs for links).
-- `src/main.ts` plugs the HTTP adapter into everything that reads through it; `vite.config.ts` is
-  the dev proxy; `deploy/` the container.
+- `src/main.ts` plugs in the HTTP adapter or the offline demo source (`src/demo.ts`);
+  `vite.config.ts` is the dev proxy; `deploy/` the container.
 
 ## Contract with rostr
 

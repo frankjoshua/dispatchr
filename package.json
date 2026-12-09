@@ -16,8 +16,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "demo": "vite build --mode demo && vite preview --mode demo",
     "check": "tsc && tsc -p tsconfig.node.json",
     "build": "npm run check && vite build",
+    "build:demo": "npm run check && vite build --mode demo",
     "preview": "vite preview",
     "test": "vitest run"
   },
