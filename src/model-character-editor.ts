@@ -42,7 +42,8 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
           <button type="button" data-action="observed">Add exact rule</button></div>
         <p class="character-note" data-observed-note></p></section>
       <details><summary>Built-in defaults</summary><div class="character-defaults" data-defaults></div>
-        <p class="character-note">Other or unreported models use the runtime character. Reset removes only custom rules, never these defaults.</p></details>
+        <p class="character-note">New or unrecognized reported models automatically get a consistent character by tier or family so they stay distinct; agents with no reported model use their runtime character. Reset removes only custom rules, never these defaults.</p></details>
+
     </div>
     <footer class="character-footer">
       <p class="character-status" data-status role="status" aria-live="polite"></p>

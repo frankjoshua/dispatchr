@@ -6,6 +6,8 @@ import { DEFAULT_ARTIFACT_RULE, DEFAULT_SCHEDULE_RULE, parseRules, type BadgeRul
 export interface Settings {
   /** Pane ids as labels on the map. */
   mapDetails: boolean;
+  /** Service marker (Anthropic, OpenAI, Google, …) on map name plates and roster rows. */
+  showService: boolean;
   /** Agents dim the longer they have been quiet, relative to the others (recency.ts). */
   dimQuiet: boolean;
   /** Agents quiet for over a week leave the map (map.ts); lists and search still have them. */
@@ -17,19 +19,20 @@ export interface Settings {
 }
 
 const KEY = 'dispatchr.settings';
-const DEFAULTS: Settings = { mapDetails: false, dimQuiet: true, packQuiet: true, hideSleepers: true, navigationAttentionOnly: true };
+const DEFAULTS: Settings = { mapDetails: false, showService: true, dimQuiet: true, packQuiet: true, hideSleepers: true, navigationAttentionOnly: true };
 
 function load(): Settings {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
     const flag = (k: keyof Settings) => (typeof o[k] === 'boolean' ? (o[k] as boolean) : DEFAULTS[k]);
-    return { mapDetails: flag('mapDetails'), dimQuiet: flag('dimQuiet'), packQuiet: flag('packQuiet'),
+    return { mapDetails: flag('mapDetails'), showService: flag('showService'), dimQuiet: flag('dimQuiet'), packQuiet: flag('packQuiet'),
       hideSleepers: flag('hideSleepers'), navigationAttentionOnly: flag('navigationAttentionOnly') };
   } catch {
     return { ...DEFAULTS };
   }
 }
+
 
 export const settings: Settings = load();
 

@@ -379,4 +379,13 @@ describe('agents that are gone', () => {
     expect(store.all.has('thread')).toBe(true);
     expect(store.instances.get('thread')).toBe('thread-1');
   });
+
+  it('seeds lastActive from agent.last_active_at on snapshot so recently active agents show awake before history finishes', async () => {
+    const { store } = await import('./store');
+    const seen = '2026-12-13T21:40:00.000Z';
+    const rostr = fakeRostr([{ ...agent('fresh'), status: 'done', last_active_at: seen }]);
+    await store.start(rostr.source);
+    expect(store.lastActive.get('fresh')).toBe(Date.parse(seen));
+  });
 });
+

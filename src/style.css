@@ -656,7 +656,9 @@ button.link { width: 100%; border: 0; background: none; text-align: left; cursor
 .nm .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nm .copy { flex: none; }
 .unit .nm.whole { display: block; white-space: normal; overflow-wrap: anywhere; }
-.unit-target { grid-column: 1 / -1; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 8px; align-items: center; padding: 0; border: 0; background: transparent; color: var(--txt); text-align: left; cursor: pointer; }
+.unit-target { grid-column: 1 / -1; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 0; border: 0; background: transparent; color: var(--txt); text-align: left; cursor: pointer; }
+.unit .svc { width: 15px; height: 15px; border-radius: 50%; background: var(--sv); color: #fff; font: 700 9px/1 var(--mono); font-style: normal; display: grid; place-items: center; flex: none; opacity: 0.92; }
+
 .unit-target:focus-visible, .unit button.badge:focus-visible { outline: 1px solid var(--cy); outline-offset: 2px; }
 /* The status as an icon, like the map's over a character (format.ts statusIcon). */
 .sti { position: relative; display: grid; place-items: center; height: 14px; font: 700 11px/1 var(--mono); color: var(--s); }

@@ -32,7 +32,7 @@
 .model-characters-dialog button:disabled { opacity: .45; cursor: default; }
 .model-characters-dialog :is(button, input, select, summary):focus-visible { outline: 2px solid var(--cy); outline-offset: 2px; }
 .model-characters-dialog input[aria-invalid='true'] { border-color: var(--red, #f85149); }
-.model-characters-dialog .character-gallery { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.model-characters-dialog .character-gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .model-characters-dialog figure { margin: 0; text-align: center; border: 1px solid var(--line); padding: 8px 4px; border-radius: var(--r-s, 0); }
 .model-characters-dialog figure img { display: block; width: 100%; height: 96px; object-fit: contain; margin-bottom: 5px; }
 .model-characters-dialog figcaption { font-size: 11px; overflow-wrap: anywhere; }

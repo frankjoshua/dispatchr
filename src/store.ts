@@ -137,9 +137,10 @@ class Store {
       // The agent itself, not the visible list: that is only rebuilt once this event has been applied.
       const a = this.all.get(e.agent_id);
       if (a) return passes(a);
-      // A retired or unseen agent: its space can still be judged, its tags cannot.
+      // A retired or unseen agent: its space can still be judged, its tags and service cannot.
       const slug = this.spaces.get(e.space_id ?? '')?.slug;
-      return !filter.tags.size && (!filter.spaces.size || (!!slug && filter.spaces.has(slug)));
+      return !filter.tags.size && !filter.services.size && (!filter.spaces.size || (!!slug && filter.spaces.has(slug)));
+
     }
     return e.node_id ? this.nodes.has(e.node_id) : true;
   }
@@ -182,8 +183,14 @@ class Store {
     this.allNodes = new Map(nodes.map((n) => [n.id, n]));
     this.all = new Map(agents.filter((a) => !a.retired_at).map((a) => {
       a.artifacts = artifactList(a.artifacts);
+      // Seed activity from rostr's snapshot so recently active agents show their characters immediately while history pages.
+      if (a.last_active_at) {
+        const at = Date.parse(a.last_active_at);
+        if (Number.isFinite(at)) this.noteActive(a.id, at);
+      }
       return [a.id, a];
     }));
+
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
     for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));

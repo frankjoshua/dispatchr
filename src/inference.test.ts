@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARACTERS, castFor, characterIdFor, effortTier, parseCharacterRules, type CharacterRule } from './inference';
+import { CHARACTERS, castFor, characterIdFor, effortTier, modelFamily, parseCharacterRules, type CharacterRule } from './inference';
 import type { Inference } from './types';
 
 const effort = (configured: string | null, level: string | null): Inference => ({
@@ -46,30 +46,45 @@ describe('effort tiers', () => {
   });
 });
 
-describe('existing human cast presets', () => {
+describe('model cast presets and future-proof mapping', () => {
   it.each([
+    ['gpt-6.3-astra', 'astra'], ['gpt-6.2-astra', 'astra'], ['openai-codex/gpt-6.3-astra', 'astra'],
+    ['claude-fable-5-2', 'fable'], ['claude-fable-5-1', 'fable'], ['claude-fable-5', 'fable'],
+    ['gpt-6.1-fable', 'fable'], ['openai-codex/gpt-6.1-fable', 'fable'],
+    ['gateway/openai/GPT-6.1-FABLE', 'fable'], ['gpt-12-fable', 'fable'],
+    ['gemini-4-neon', 'neon'], ['google-ai-ultra/gemini-4-neon', 'neon'], ['gemini-2.5-pro', 'neon'],
     ['claude-opus-5-5', 'claude'], ['anthropic/claude-opus-5-5', 'claude'],
     ['claude-3-opus-20240229', 'claude'],
     ['claude-sonnet-5-5', 'pi'], ['gateway/anthropic/claude-sonnet-5-5', 'pi'],
     ['claude-3-5-sonnet-20241022', 'pi'],
-    ['gpt-6.1-sol', 'omp'], ['openai-codex/gpt-6.1-sol', 'omp'],
-    ['gpt-6.1-fable', 'fable'], ['openai-codex/gpt-6.1-fable', 'fable'],
-    ['gateway/openai/GPT-6.1-FABLE', 'fable'], ['gpt-12-fable', 'fable'],
-    ['gpt-5.6', 'codex'], ['openai/gpt-5.2-codex', 'codex'],
-    ['gpt-4o', 'codex'], ['codex-mini-latest', 'codex'],
+    ['gpt-6.2-sol', 'omp'], ['gpt-6.1-sol', 'omp'], ['openai-codex/gpt-6.1-sol', 'omp'],
+    ['gpt-6.1-terra', 'terra'], ['claude-haiku-4-5', 'terra'], ['gemini-3-flash', 'terra'],
+    ['gpt-5-mini', 'terra'], ['o4-mini', 'terra'], ['codex-mini-latest', 'terra'],
+    ['gpt-5.6', 'codex'], ['openai/gpt-5.2-codex', 'codex'], ['gpt-4o', 'codex'], ['o3', 'codex'],
     [' ANTHROPIC/CLAUDE-OPUS-5-5 ', 'claude'],
   ])('uses %s as the %s cast regardless of runtime', (id, cast) => {
     expect(castFor({ kind: 'custom-runtime', inference: observed(id) })).toBe(cast);
   });
 
-  it.each([
-    'opus', 'sonnet', 'sol', 'my-claude-opus-5-5', 'claude-opus-5-5-impostor',
-    'not-gpt-6.1-sol', 'gpt-6.1-solar', 'gpt-5.6-impostor', 'custom-codex',
-    'fable', 'not-gpt-6.1-fable', 'gpt-6.1-fables', 'gpt-6.1-fable-preview',
-    'gpt-6.1-fable-2026-11-11', 'gpt-6.1-fable/', 'gpt-fable', 'gpt-six-fable',
-    'claude-haiku-5', 'claude-opus-5-5/', 'unknown-model',
-  ])('retains runtime cast at matching boundaries: %s', (id) => {
-    expect(castFor({ kind: 'custom-runtime', inference: observed(id, 'openai') })).toBe('custom-runtime');
+  it('assigns future unknown models a stable character across version upgrades, with tier hints', () => {
+    const knownIds = new Set(CHARACTERS.map((c) => c.id));
+    expect(modelFamily('nova-7.0-2027-01-15')).toBe('nova');
+    expect(modelFamily('nova-7.2-preview')).toBe('nova');
+    const v1 = castFor({ kind: 'custom-runtime', inference: observed('nova-7.0') });
+    const v2 = castFor({ kind: 'custom-runtime', inference: observed('nova-7.2') });
+    expect(knownIds.has(v1 as (typeof CHARACTERS)[number]['id'])).toBe(true);
+    expect(v1).toBe(v2);
+    // Capability-tier hints for unrecognized future models
+    expect(['astra', 'fable']).toContain(castFor({ kind: 'custom-runtime', inference: observed('deepseek-r3') }));
+    expect(['astra', 'fable']).toContain(castFor({ kind: 'custom-runtime', inference: observed('mythos-ultra-2') }));
+    expect(castFor({ kind: 'custom-runtime', inference: observed('qwen-4-7b') })).toBe('terra');
+    expect(castFor({ kind: 'custom-runtime', inference: observed('zephyr-micro') })).toBe('terra');
+  });
+
+  it('retains runtime cast for trailing-slash or empty model identifiers', () => {
+    for (const id of ['gpt-6.1-fable/', 'claude-opus-5-5/', '', '   ']) {
+      expect(castFor({ kind: 'custom-runtime', inference: observed(id, 'openai') })).toBe('custom-runtime');
+    }
   });
 
   it('does not infer models from provider, effort or runtime configuration', () => {
@@ -105,12 +120,12 @@ describe('viewer character assignments', () => {
     const rules: CharacterRule[] = [{ pattern: ' GPT-6.1-FABLE ', character: 'codex' }];
     expect(castFor({ kind: 'pi', inference: observed(' GATEWAY/OPENAI/GPT-6.1-FABLE ') }, rules)).toBe('codex');
     expect(castFor({ kind: 'pi', inference: observed('gpt-6.1-fable') }, rules)).toBe('codex');
-    expect(castFor({ kind: 'pi', inference: observed('openai/other') },
-      [{ pattern: 'openai*', character: 'fable' }])).toBe('pi');
+    expect(castFor({ kind: 'pi', inference: observed('openai/gpt-6.1-sol') },
+      [{ pattern: 'openai*', character: 'fable' }])).toBe('omp');
   });
 
   it('treats everything except the wildcard as literal text', () => {
-    const rules: CharacterRule[] = [{ pattern: 'model.[x]+?*', character: 'fable' }];
+    const rules: CharacterRule[] = [{ pattern: 'model.[x]+?*', character: 'fable' }, { pattern: '*', character: 'runtime' }];
     expect(castFor({ kind: 'pi', inference: observed('model.[x]+?revision') }, rules)).toBe('fable');
     expect(castFor({ kind: 'pi', inference: observed('modelAxrevision') }, rules)).toBe('pi');
     expect(castFor({ kind: 'pi', inference: observed('model.[x]+?') }, rules)).toBe('fable');
@@ -130,10 +145,14 @@ describe('viewer character assignments', () => {
     }
   });
 
-  it('leaves unmatched custom models on their runtime', () => {
-    expect(castFor({ kind: 'custom-runtime', inference: observed('provider/unknown') },
-      [{ pattern: 'other*', character: 'fable' }])).toBe('custom-runtime');
+  it('assigns an automatic character to an unmatched custom model unless a runtime rule catches it', () => {
+    const auto = castFor({ kind: 'custom-runtime', inference: observed('provider/unknown-family') },
+      [{ pattern: 'other*', character: 'fable' }]);
+    expect(CHARACTERS.some((c) => c.id === auto)).toBe(true);
+    expect(castFor({ kind: 'custom-runtime', inference: observed('provider/unknown-family') },
+      [{ pattern: 'other*', character: 'fable' }, { pattern: '*', character: 'runtime' }])).toBe('custom-runtime');
   });
+
 });
 
 describe('character rule validation', () => {

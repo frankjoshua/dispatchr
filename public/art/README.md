@@ -52,3 +52,14 @@ and Cubicles' resting/waving workers plus all eight desk/walk effort postures. O
 a foot-centered symmetric crop and scale, so a deeper lean does not enlarge the body. Disconnected
 generation specks are removed, alpha ≥250 is snapped to 255, and production WebPs are lossless with
 no metadata. Source atlases remain outside the repository.
+
+## Astra, Neon and Terra characters
+
+Three more cast members (`astra`, `neon`, `terra`) were generated with gpt-image-2 on 2026-12-13
+using the Fable sheets as layout and camera references, processed with the same pipeline (15 lossless
+WebPs each, 45 in all):
+
+- `astra`: sunflower-gold blazer over charcoal turtleneck (gold-and-obsidian winged robot in Neon city).
+- `neon`: electric turquoise-teal jacket with hot-magenta trim and glasses (teal-and-magenta prism robot).
+- `terra`: bright coral-pink sweater over white collar (coral-and-white agile scout robot).
+

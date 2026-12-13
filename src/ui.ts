@@ -23,6 +23,7 @@ import { presence } from './presence-state';
 import { DIMMEST } from './recency';
 import { painterFor } from './painters';
 import { castFor, characterIdFor } from './inference';
+import { serviceById, serviceOf } from './service';
 import { THEMES, theme } from './theme';
 import type { Agent, InferenceEffort, InferenceModel, RostrEvent } from './types';
 import { usage } from './usage';
@@ -520,12 +521,15 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   /** Quiet agents fold only while the list dims (settings.dimQuiet), as the rows only dim then. */
   const quietAgent = (a: Agent) => settings.dimQuiet && isQuiet(presence.lit.get(a.id) ?? 1, a, selected);
 
-  /** An agent's row: its status icon, its name, and on a second line the badges the map shows over it. */
+  /** An agent's row: its status icon, its name, service pip, and on a second line the badges the map shows over it. */
   function row(a: Agent): string {
     const st = statusOf(a.status);
     const pills = pillsOf(a);
+    const svc = settings.showService ? serviceOf(a) : null;
+    const modelId = a.inference?.model?.id;
+    const svcPip = svc ? `<i class="svc" style="--sv:${svc.color}" title="${esc(svc.label)}${modelId ? ` · ${esc(modelId)}` : ''}">${esc(svc.glyph)}</i>` : '';
     return `<div class="unit st-${esc(a.status)}${a.id === selected ? ' sel' : ''}" data-unit="${esc(a.id)}" style="--s:${st.c};--lit:${rowLight(a)}">
-      <button type="button" class="unit-target" data-id="${esc(a.id)}" data-k="${esc(a.id)}">${statusIcon(a.status)}${rowName(a, a.id === selected)}</button>
+      <button type="button" class="unit-target" data-id="${esc(a.id)}" data-k="${esc(a.id)}">${statusIcon(a.status)}${rowName(a, a.id === selected)}${svcPip}</button>
       ${pills ? `<span class="pills">${pills}</span>` : ''}
       <span class="bar"></span>
     </div>`;
@@ -862,6 +866,9 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   const optDetails = $<HTMLInputElement>('#opt-map-details');
   optDetails.checked = settings.mapDetails;
   optDetails.addEventListener('change', () => setSetting('mapDetails', optDetails.checked));
+  const optService = $<HTMLInputElement>('#opt-show-service');
+  optService.checked = settings.showService;
+  optService.addEventListener('change', () => { setSetting('showService', optService.checked); renderRoster(); });
   const optDim = $<HTMLInputElement>('#opt-dim-quiet');
   optDim.checked = settings.dimQuiet;
   optDim.addEventListener('change', () => { setSetting('dimQuiet', optDim.checked); renderRoster(); });
@@ -931,24 +938,30 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   const spaceName = (slug: string) => [...store.spaces.values()].find((s) => s.slug === slug)?.name ?? slug;
 
   function renderFilter() {
-    const n = filter.spaces.size + filter.tags.size;
+    const n = filter.spaces.size + filter.tags.size + filter.services.size;
     filterCount.textContent = n ? String(n) : '';
     filterBtn.classList.toggle('on', n > 0);
-    filterBtn.setAttribute('aria-label', n ? `Filter by space or tag, ${n} active` : 'Filter by space or tag');
+    filterBtn.setAttribute('aria-label', n ? `Filter by space, service or tag, ${n} active` : 'Filter by space, service or tag');
     const focusedHere = () => filterMenu.contains(document.activeElement) || filterbar.contains(document.activeElement);
     const held = focusedHere();
     // On the map, what is filtered and the way out, so a focus is never forgotten.
-    const chosen = [...[...filter.spaces].map(spaceName), ...[...filter.tags].map((t) => `#${t}`)];
+    const chosen = [
+      ...[...filter.spaces].map(spaceName),
+      ...[...filter.services].map((id) => serviceById(id).label),
+      ...[...filter.tags].map((t) => `#${t}`),
+    ];
     filterbar.hidden = !n;
     draw(filterbar, n
       ? `<button type="button" class="what" data-open-filter data-k="what"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z" fill="currentColor"/></svg>${esc(chosen.join(' · '))}<small>${store.agents.size} of ${store.all.size}</small></button><button type="button" class="clear" data-clear-filter data-k="clear" aria-label="Clear the filter" title="Clear the filter">✕</button>`
       : '');
     if (!filterMenu.hidden) {
-      const { spaces, tags } = facets(store.all.values(), filter);
-      const chip = (kind: 'space' | 'tag', key: string, label: string, count: number, color?: string) =>
-        `<button type="button" class="chip" data-filter-kind="${kind}" data-key="${esc(key)}" data-k="${kind}/${esc(key)}" aria-pressed="${(kind === 'space' ? filter.spaces : filter.tags).has(key)}"${color ? ` style="--c:${color}"` : ''}>${color ? '<i></i>' : ''}${esc(label)}<small>${count}</small></button>`;
+      const { spaces, tags, services } = facets(store.all.values(), filter);
+      const setOf = (kind: 'space' | 'service' | 'tag') => (kind === 'space' ? filter.spaces : kind === 'service' ? filter.services : filter.tags);
+      const chip = (kind: 'space' | 'service' | 'tag', key: string, label: string, count: number, color?: string) =>
+        `<button type="button" class="chip" data-filter-kind="${kind}" data-key="${esc(key)}" data-k="${kind}/${esc(key)}" aria-pressed="${setOf(kind).has(key)}"${color ? ` style="--c:${color}"` : ''}>${color ? '<i></i>' : ''}${esc(label)}<small>${count}</small></button>`;
       draw(filterMenu, `<h3>FILTER</h3>
       <h4>Spaces</h4><div class="chips">${[...spaces].sort(([a], [b]) => spaceName(a).localeCompare(spaceName(b))).map(([slug, count]) => chip('space', slug, spaceName(slug), count, spaceColor(slug))).join('')}</div>
+      <h4>Services</h4><div class="chips">${services.size ? [...services].sort(([, a], [, b]) => b - a).map(([id, count]) => { const s = serviceById(id); return chip('service', id, s.label, count, s.color); }).join('') : '<p class="note">No model service reported yet.</p>'}</div>
       <h4>Tags</h4><div class="chips">${tags.size ? [...tags].sort(([a], [b]) => a.localeCompare(b)).map(([t, count]) => chip('tag', t, t, count)).join('') : '<p class="note">No agent has tags yet.</p>'}</div>
       <footer><span>${store.agents.size} of ${store.all.size} agents</span><button type="button" class="clear" data-clear-filter data-k="clear"${n ? '' : ' disabled'}>Clear</button></footer>`);
     }
@@ -973,14 +986,16 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const chip = t.closest<HTMLElement>('[data-filter-kind]');
     const key = chip?.dataset.key;
     if (chip && key) {
-      const set = chip.dataset.filterKind === 'space' ? filter.spaces : filter.tags;
+      const set = chip.dataset.filterKind === 'space' ? filter.spaces : chip.dataset.filterKind === 'service' ? filter.services : filter.tags;
       if (set.has(key)) set.delete(key);
       else set.add(key);
       changeFilter();
     } else if (t.closest('[data-clear-filter]')) {
       filter.spaces.clear();
+      filter.services.clear();
       filter.tags.clear();
       changeFilter();
+
     } else if (t.closest('[data-open-filter]')) openFilter(true);
     else if (!filterMenu.hidden && !t.closest('.filter')) openFilter(false);
   });

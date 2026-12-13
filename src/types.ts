@@ -109,7 +109,10 @@ export interface Agent {
   artifacts?: Artifact[];
   /** Absent on older servers; null when the bound kind/session has no observations. */
   inference?: Inference;
+  /** When the agent was last active, from rostr's log; seeds recency before the full log loads. */
+  last_active_at?: string | null;
 }
+
 
 export interface AgentToken {
   /** Where rostr read it: `herdr-workspace`, `herdr-pane`, `t3-thread`, … (herdr does not say which plugin wrote it). */

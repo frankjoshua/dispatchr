@@ -19,6 +19,7 @@ import { coreName, NAMES_ZOOM, oneLine, plateRank, plateShown, wrapName } from '
 import { Effects } from './effects';
 import { STACK_K, STACK_MIN, stackHeight } from './stack';
 import { CHARACTERS, characterIdFor } from './inference';
+import { serviceOf, type ServiceLook } from './service';
 
 // The isometric map on a 2D canvas, in the look of design/play: islands for computers, districts for
 // spaces, a building and a unit per agent. Everything that moves either shows a status rostr reported or
@@ -1266,9 +1267,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.textBaseline = 'alphabetic';
   }
 
-  /** A name plate laid out for `name`: its lines, size, and the font and line height they were measured in; `whole` for the selected agent's full name. */
-  interface Plate { name: string; lines: string[]; w: number; h: number; font: string; line: number; whole: boolean }
-  /** Name plates by agent id, [whole][size]: the core on one line or the whole name wrapped, measured once per name. */
+  const SVC_PIP_W = 14;
+  const SVC_PIP_FONT = `700 8px ${MONO}`;
+  /** A name plate laid out for `name`: its lines, size, service marker, and font; `whole` for the selected agent's full name. */
+  interface Plate { name: string; lines: string[]; w: number; h: number; font: string; line: number; whole: boolean; svc: ServiceLook | null }
+  /** Name plates by agent id, [whole][size]: the core on one line or the whole name wrapped, measured once per name and service. */
   const plates = [[new Map<string, Plate>(), new Map<string, Plate>()], [new Map<string, Plate>(), new Map<string, Plate>()]];
   // Measured before the web font arrived, they would keep the fallback font's widths.
   document.fonts?.addEventListener('loadingdone', () => { for (const sizes of plates) for (const m of sizes) m.clear(); chipWidths.clear(); });
@@ -1276,13 +1279,14 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   /** An agent's name plate: the selected agent's whole name, wrapped; anyone else's core on one line. */
   function plateOf(s: Slot, size: 0 | 1): Plate {
     const id = s.agent.id, whole = id === selected ? 1 : 0, name = s.agent.name;
+    const svc = settings.showService ? serviceOf(s.agent) : null;
     let plate = plates[whole][size].get(id);
-    if (!plate || plate.name !== name) {
+    if (!plate || plate.name !== name || plate.svc?.id !== svc?.id) {
       ctx.font = NAME_FONTS[size];
       const width = (t: string) => ctx.measureText(t).width;
       const lines = whole ? wrapName(name, NAME_MAX, width) : [oneLine(coreName(name), NAME_MAX, width)];
-      const w = Math.max(...lines.map(width)) + 2 * NAME_PAD_X;
-      plate = { name, lines, w, h: lines.length * NAME_LINE[size] + 2 * NAME_PAD_Y, font: NAME_FONTS[size], line: NAME_LINE[size], whole: whole === 1 };
+      const w = Math.max(...lines.map(width)) + 2 * NAME_PAD_X + (svc ? SVC_PIP_W : 0);
+      plate = { name, lines, w, h: lines.length * NAME_LINE[size] + 2 * NAME_PAD_Y, font: NAME_FONTS[size], line: NAME_LINE[size], whole: whole === 1, svc };
       plates[whole][size].set(id, plate);
     }
     return plate;
@@ -1290,20 +1294,31 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   /** A name plate, its top at `y`, centred on `x`. */
   function namePlate(plate: Plate, x: number, y: number, col: string) {
+    const left = x - plate.w / 2;
     ctx.fillStyle = pal().map.stroke;
-    ctx.beginPath(); ctx.roundRect(x - plate.w / 2, y, plate.w, plate.h, 8); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(left, y, plate.w, plate.h, 8); ctx.fill();
     // Edged in its own colour, faint; the selected agent's (its whole name) in full.
     const alpha = ctx.globalAlpha;
     if (!plate.whole) ctx.globalAlpha = alpha * 0.35;
     ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
     ctx.globalAlpha = alpha;
-    ctx.font = plate.font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    if (plate.svc) {
+      const px = left + 9.5, py = y + plate.h / 2;
+      ctx.fillStyle = plate.svc.color;
+      ctx.beginPath(); ctx.arc(px, py, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = SVC_PIP_FONT;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(plate.svc.glyph, px, py + 0.5);
+    }
+    const tx = plate.svc ? x + SVC_PIP_W / 2 : x;
+    ctx.font = plate.font;
     ctx.fillStyle = col;
-    for (let i = 0; i < plate.lines.length; i++) ctx.fillText(plate.lines[i], x, y + NAME_PAD_Y + plate.line * (i + 0.5) + 0.5);
+    for (let i = 0; i < plate.lines.length; i++) ctx.fillText(plate.lines[i], tx, y + NAME_PAD_Y + plate.line * (i + 0.5) + 0.5);
     ctx.textBaseline = 'alphabetic';
   }
+
 
   function statusIcon(s: Slot, x: number, y: number) {
     const st = s.agent.status;

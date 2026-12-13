@@ -35,11 +35,14 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   and packed-away agents, and the other map marks. It uses the same art and model/effort definitions as
   the map. Scroll for the explanations; Close, Escape or a tap outside dismisses it and restores
   focus without changing the selected agent. Keyboard focus stays inside while it is open.
-- **Model characters.** All four themes follow reported model-family presets: Opus uses the orange
-  identity, Sonnet purple, Sol blue, GPT/Codex green, and Fable burgundy and gold with silver hair
-  (a crowned burgundy robot in Neon city). Unrecognized or unreported models keep the runtime's
-  character; a provider or launch profile is never treated as evidence of a model.
-  In **Settings → Model characters…**, preview all five graphics, choose a reported model ID to add
+- **Model characters.** All four themes follow eight reported model-family presets: Astra uses the
+  gold blazer (gold-and-obsidian robot in Neon city), Fable burgundy and gold with silver hair,
+  Opus orange, Sonnet purple, Sol blue, Neon/Gemini electric teal with magenta trim, Terra/fast
+  models (Haiku, Flash, mini, nano) coral, and GPT/Codex green. New reported models that do not
+  match a preset automatically get a stable character by capability tier (flagship/compact cues) or
+  version-stripped model family, so newly released models stay distinct. Only agents with no
+  reported model keep their runtime's character.
+  In **Settings → Model characters…**, preview all eight graphics, choose a reported model ID to add
   an exact rule, or enter a pattern with `*`. Choose its character and **Save and apply**: the map and
   open unit card update together, in every theme. Rules ignore case; without `/` they match the final
   model name, with `/` the whole provider-qualified ID. The first custom match wins; move rules up
@@ -284,13 +287,14 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   On a phone the slabs are joined by bridges. Drones and
   little cars move through the city, chickens and birds through the farm, whose light follows the
   viewer's clock (dusk glow, then night with fireflies and lit barns). The camera sweeps in on load.
-- **Filter (funnel beside ⚙)**, remembered per browser: choose spaces and agent tags to focus on. Any
-  of the chosen spaces, any of the chosen tags, and both when both are chosen. Whatever does not pass
+- **Filter (funnel beside ⚙)**, remembered per browser: choose spaces, AI services (Anthropic,
+  OpenAI, Google, …) and agent tags to focus on. Active groups intersect. Whatever does not pass
   acts as if it did not exist: its units, districts and computers leave the map (no empty spaces or
   islands), and the units list, counts, spend, event log and map effects leave it out too. A pill on the
   map says what is filtered, with ✕ to clear it.
 - **Settings (⚙ in the top bar)**, remembered per browser: the theme; *where agents run, on the map* (off by
-  default: each agent's pane or thread under its name plate);
+  default: each agent's pane or thread under its name plate); *service marker on plates and list* (on
+  by default);
   *dim agents that have been quiet longest* (on; see Recency); *pack away agents quiet for
   over a week* (on; see Packed away); *hide characters of agents asleep over an hour* (on; see
   Asleep); *Badges…*, the badge rule editor (see Badges); and *Model characters…* (see Model characters).

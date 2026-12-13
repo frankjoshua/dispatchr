@@ -1,5 +1,6 @@
 import { basename, esc, money, pct, roleColor, tokens } from './format';
 import { hostLook, reports } from './hosts';
+import { serviceOf, type ServiceLook } from './service';
 import { store } from './store';
 import type { Agent } from './types';
 import { ROLES, usage, type Spend } from './usage';
@@ -108,7 +109,15 @@ export function ledger(selected: string | null): string {
     .map((a) => ({ a, u: usage.agents.get(a.id) }))
     .sort((x, y) => (y.u?.cost ?? 0) - (x.u?.cost ?? 0) || x.a.name.localeCompare(y.a.name));
   const models = new Map<string, Spend>();
-  for (const { u } of rows) {
+  const services = new Map<string, Spend & { look: ServiceLook; agents: number }>();
+  for (const { a, u } of rows) {
+    const svc = serviceOf(a);
+    if (svc) {
+      const sv = services.get(svc.id) ?? { look: svc, agents: 0, cost: 0, tokens: 0, complete: true };
+      sv.agents += 1;
+      if (u) { sv.cost += u.cost; sv.tokens += u.tokens; sv.complete &&= u.complete; }
+      services.set(svc.id, sv);
+    }
     for (const [m, s] of u?.models ?? []) {
       const t = models.get(m) ?? { cost: 0, tokens: 0, complete: true };
       t.cost += s.cost; t.tokens += s.tokens; t.complete &&= s.complete;
@@ -127,6 +136,12 @@ export function ledger(selected: string | null): string {
       <b>${money(total.cost, total.complete)}</b><span>current sessions · ${tokens(total.tokens)} tok</span>
     </div>
     <div class="ledger-roles">${ROLES.map((r) => `<span><i style="background:${roleColor(r)}"></i>${r}</span>`).join('')}</div>${note}
+    ${services.size ? `<h3 class="sub">BY SERVICE</h3>
+    <table class="mini">
+      <thead><tr><th>service</th><th class="r">agents</th><th class="r">tokens</th><th class="r">cost</th></tr></thead>
+      <tbody>${[...services.values()].sort((a, b) => b.cost - a.cost || b.agents - a.agents || a.look.label.localeCompare(b.look.label)).map((s) => `<tr><td class="nm"><i class="sw" style="background:${s.look.color}"></i>${esc(s.look.label)}</td><td class="r">${s.agents}</td><td class="r">${s.tokens > 0 ? tokens(s.tokens) : '<span class="dim">—</span>'}</td><td class="r m">${s.cost > 0 ? short(s) : '<span class="dim">—</span>'}</td></tr>`).join('')}</tbody>
+    </table>
+    <h3 class="sub">BY AGENT</h3>` : ''}
     <table class="mini ledger-t">
       <thead><tr><th>agent</th>${ROLES.map((r) => `<th class="r" title="${r}"><i class="sw" style="background:${roleColor(r)}"></i>${r.slice(0, 3)}</th>`).join('')}<th class="r">total</th></tr></thead>
       <tbody>${rows.map(({ a, u }) => `<tr data-id="${esc(a.id)}" data-k="${esc(a.id)}" tabindex="0" class="${a.id === selected ? 'sel' : ''}${u && u.cost > 0 ? '' : ' none'}">
@@ -135,6 +150,7 @@ export function ledger(selected: string | null): string {
         <td class="r m">${u && u.cost > 0 ? short(u) : '<span class="dim">—</span>'}</td></tr>`).join('')}</tbody>
     </table>
     <h3 class="sub">BY MODEL</h3>
+
     <table class="mini">
       <thead><tr><th>model</th><th class="r">tokens</th><th class="r">cost</th><th class="r">share</th></tr></thead>
       <tbody>${[...models.entries()].sort((a, b) => b[1].cost - a[1].cost).map(([m, s]) => `<tr><td class="nm">${esc(m)}</td><td class="r">${tokens(s.tokens)}</td><td class="r m">${short(s)}</td><td class="r">${total.cost > 0 ? pct(s.cost / total.cost) : '—'}</td></tr>`).join('')}</tbody>
