@@ -26,7 +26,7 @@ Farm and Lab show the same agents another way.*
 |---|---|---|
 | ![The same org as a neon city: towers on floating islands](docs/neon.webp) | ![The same org as a farm: barns, fields and farmers](docs/farm.webp) | ![The same org as a lab: instrument columns and scientists](docs/lab.webp) |
 
-dispatchr is a client of [rostr](https://github.com/frankjoshua/rostr), a registry for long-running
+dispatchr is a client of [rostr](https://github.com/frankjoshua/rostr-public), a registry for long-running
 coding agents (Claude Code, Codex, Pi, omp) on one or more computers: in
 [herdr](https://github.com/herdrdev/herdr) terminal panes, or as threads in
 [T3 Code](https://github.com/pingdotgg/t3code). rostr knows which agents exist, where, and what each
@@ -37,7 +37,7 @@ Status: v0, observe only. Nothing in it can change anything: it only sends `GET`
 
 ## Run it
 
-To watch real agents, you also need access to a running [rostr](https://github.com/frankjoshua/rostr)
+To watch real agents, you also need access to a running [rostr](https://github.com/frankjoshua/rostr-public)
 server with at least one enrolled computer and visible agents. If you don't have one, use the demo above.
 
 1. Run `npm ci` in the checkout (skip this if you already ran the demo).
