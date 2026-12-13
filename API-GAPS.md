@@ -1,6 +1,6 @@
 # API gaps
 
-What dispatchr needs from [rostr](https://github.com/frankjoshua/rostr) that its API (`openapi.yaml`
+What dispatchr needs from [rostr](https://github.com/frankjoshua/rostr-public) that its API (`openapi.yaml`
 there, also served by every rostr server at `GET /openapi.yaml`) does not offer yet, with the
 workaround in place. Each item is a proposal for rostr; dispatchr works around it until rostr ships it.
 A gap keeps its number, and leaves this list when rostr closes it: 1 (a display label for where an agent
