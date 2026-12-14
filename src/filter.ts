@@ -1,4 +1,4 @@
-import { serviceOf } from './service';
+import { serviceById, serviceOf } from './service';
 import type { Agent } from './types';
 
 // What the viewer focuses on, remembered per browser: agents in any of the chosen spaces, with any of
@@ -17,7 +17,8 @@ function load() {
     const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
     filter.spaces = new Set(strings(o.spaces));
     filter.tags = new Set(strings(o.tags));
-    filter.services = new Set(strings(o.services));
+    // A previously unknown provider may now belong to a named service.
+    filter.services = new Set(strings(o.services).map((id) => serviceById(id).id));
   } catch { /* nothing remembered */ }
 }
 load();

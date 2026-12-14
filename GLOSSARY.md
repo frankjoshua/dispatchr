@@ -45,9 +45,9 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   rules, saved in this browser. Unreported models keep their runtime character; choosing a graphic
   does not change the model or its reported evidence.
 - **Service marker** — the coloured single-letter marker on name plates and roster rows (`A`
-  Anthropic, `O` OpenAI, `G` Google, `R` OpenRouter, …) derived from rostr's reported provider or
-  model prefix, paired with **Filter → Services** and **Spend → By Service** to spot quota use by
-  service.
+  Anthropic, `O` OpenAI, `G` Google including T3's Antigravity profiles, `R` OpenRouter, …).
+  **Filter → Services** and **Spend → By Service** use the same grouping. The marker identifies
+  the service, not the remaining quota.
 
 - **Effort tier** — Cubicles' four visual effort levels: medium or lower (auto included), high, extra
   high, max. Chosen from rostr's reported selector, or its reported level when no selector is known;

@@ -20,6 +20,17 @@ describe('serviceOf', () => {
     expect(serviceOf(model(id, provider))?.id).toBe(want);
   });
 
+  it.each(['antigravity', 'antigravity_work', 'Antigravity-lab'])('marks T3 Gemini via %s as Google', (provider) => {
+    const thread = { inference: { model: { id: 'gemini-4-neon', provider, source: 't3-thread', reported_at: null }, effort: null } };
+    expect(serviceOf(thread)).toMatchObject({ id: 'google', glyph: 'G' });
+  });
+
+  it('keeps unrelated providers separate from Google even when they serve Gemini', () => {
+    expect(serviceOf(model('gemini-4-neon', 'antigravitylab'))?.id).toBe('antigravitylab');
+    expect(serviceOf(model('google/gemini-4-neon', 'openrouter'))?.id).toBe('openrouter');
+    expect(serviceOf(model('claude-opus-5-5', 'claudeAgent'))?.glyph).toBe('A');
+  });
+
   it('recognizes a known service in a provider-qualified model id behind a custom gateway', () => {
     expect(serviceOf(model('openai-codex/gpt-6.2-sol', 'custom-gateway'))).toBe(KNOWN_SERVICES.openai);
     expect(serviceOf(model('gateway/anthropic/claude-opus-5-5', 'custom-proxy'))).toBe(KNOWN_SERVICES.anthropic);

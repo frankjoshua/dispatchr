@@ -62,7 +62,8 @@ function canonical(raw: string): string | null {
   const clean = raw.trim().toLowerCase();
   if (!clean) return null;
   if (Object.hasOwn(ALIASES, clean)) return ALIASES[clean];
-  if (clean.startsWith('google-')) return 'google';
+  // T3 reports the provider instance, which can include a profile suffix.
+  if (clean.startsWith('google-') || /^antigravity(?:$|[_-])/.test(clean)) return 'google';
   if (clean.startsWith('openai-')) return 'openai';
   if (clean.startsWith('anthropic-')) return 'anthropic';
   return null;

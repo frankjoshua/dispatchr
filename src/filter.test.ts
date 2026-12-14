@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { facets } from './filter';
 import type { Agent } from './types';
 
@@ -8,6 +8,20 @@ const agent = (space_slug: string, tags: string[], provider?: string): Agent => 
   inference: provider ? { model: { id: 'm', provider, source: 'omp-response', reported_at: null }, effort: null } : null,
 }) as unknown as Agent;
 const none = { spaces: new Set<string>(), tags: new Set<string>(), services: new Set<string>() };
+
+it('keeps saved Antigravity filters working without a duplicate Google option', async () => {
+  vi.resetModules();
+  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ services: ['antigravity_work', 'google'] }) });
+  try {
+    const { filter, passes } = await import('./filter');
+    expect([...filter.services]).toEqual(['google']);
+    expect(passes(agent('work', [], 'antigravity_work'))).toBe(true);
+    expect(passes(agent('work', [], 'anthropic'))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
 
 describe('facets', () => {
   const agents = [
