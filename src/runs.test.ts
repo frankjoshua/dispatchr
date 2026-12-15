@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextRun, runTime, type Run } from './runs';
+import { nextRun, prependWork, runTime, type Run } from './runs';
 
 const MIN = 60_000;
 /** The run after each status change in turn, starting from none. */
@@ -45,6 +45,15 @@ describe('nextRun', () => {
     const run: Run = { worked: 0, since: 0 };
     nextRun(run, 'blocked', 5 * MIN);
     expect(run).toEqual({ worked: 0, since: 0 });
+  });
+});
+
+describe('prependWork', () => {
+  it('rebuilds a pause and a resumed run from older stretches without counting the gaps', () => {
+    const paused = prependWork(undefined, 10 * MIN, 13 * MIN);
+    expect(runTime(paused, 20 * MIN)).toBe(3 * MIN);
+    const resumed = nextRun(paused, 'working', 20 * MIN);
+    expect(runTime(prependWork(resumed, 0, 2 * MIN), 21 * MIN)).toBe(6 * MIN);
   });
 });
 

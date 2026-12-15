@@ -1,7 +1,8 @@
 import { parseCharacterRules, type CharacterRule } from './inference';
-import { saveRules } from './storage';
+import { onPreferencesChanged, readRaw, saveRules, syncing } from './storage';
+import { preferenceKeys } from './preferences';
 
-const KEY = 'dispatchr.model-characters';
+const KEY = preferenceKeys.modelCharacters;
 // Undefined means we could not read a valid baseline, so must not replace saved data.
 let storedValue: string | null | undefined;
 
@@ -11,7 +12,7 @@ reloadCharacterSettings();
 
 export function reloadCharacterSettings(): boolean {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = readRaw(KEY);
     const rules = parseCharacterRules(JSON.parse(raw ?? '[]'));
     if (!rules) return false;
     storedValue = raw;
@@ -35,7 +36,8 @@ export function setCharacterRules(value: readonly CharacterRule[]): 'saved' | 'c
 }
 
 export function onCharacterStorageChange(fn: () => void): void {
+  onPreferencesChanged((changed) => { if (changed.includes('modelCharacters')) fn(); });
   addEventListener('storage', (event) => {
-    if (event.key === null || event.key === KEY) fn();
+    if (!syncing() && (event.key === null || event.key === KEY)) fn();
   });
 }

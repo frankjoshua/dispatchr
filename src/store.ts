@@ -1,16 +1,17 @@
 import { artifactList } from './artifacts';
 import { obj, str, tokenList } from './data';
 import { filter, filterActive, passes } from './filter';
-import type { Agent, Channel, Inference, RNode, RostrEvent, Space, UsageFrame } from './types';
-import { nextRun, type Run } from './runs';
+import { isChannelEvent, type RostrEvent } from './events';
+import type { Agent, Channel, EventPage, Inference, RNode, Space, UsageFrame } from './types';
+import { nextRun, prependWork, type Run } from './runs';
 import { buildTeams, type Team } from './teams';
 
 export interface RostrSource {
   nodes(): Promise<RNode[]>;
   agents(): Promise<Agent[]>;
   spaces(): Promise<Space[]>;
-  /** One page of the log after `since`; `next` is the last seq scanned (resume from it). */
-  events(since: number): Promise<{ events: RostrEvent[]; next: number }>;
+  /** Newest first; `prev` continues backwards, the newest page's `next` starts the stream. */
+  events(before?: number): Promise<EventPage>;
   /** The live stream from `since`: calls onOpen once connected, then yields until the server closes it. */
   stream(since: number, onOpen: () => void): AsyncIterable<StreamItem>;
 }
@@ -19,8 +20,9 @@ export type StreamItem = { kind: 'event'; event: RostrEvent } | { kind: 'usage';
 
 export type Conn = 'loading' | 'live' | 'reconnecting' | 'error';
 
+export const FEED_MAX = 300;
 const MAX_EVENTS = 5000;
-// Trim in batches: splicing on every event shifts the whole array during history replay.
+// Trim in batches rather than shifting the whole array on every live event.
 const EVENTS_SLACK = 1000;
 const REFRESH_DEBOUNCE_MS = 600;
 // Heartbeats change last_seen_at without emitting an event.
@@ -28,8 +30,14 @@ const POLL_MS = 30_000;
 // Events whose `instance_id` is where the agent runs from then on; the others name an instance it left
 // or failed to start in.
 const BOUND = new Set(['launched', 'resumed', 'adopted', 'agent_restored', 'status_changed', 'links_changed', 'tokens_changed', 'inference_changed']);
-const boundInstance = (e: RostrEvent) => (BOUND.has(e.type) ? str(e.data.instance_id) : null);
+const boundInstance = (e: RostrEvent) => BOUND.has(e.type) ? str(e.data.instance_id) ?? str(e.data.pane_id) : null;
 
+function clearBinding(agent: Agent) {
+  agent.inference = null;
+  agent.current_session = null;
+}
+
+type RunCursor = { status: string; at: number; first: boolean };
 type ChangeListener = () => void;
 type EventListener = (e: RostrEvent) => void;
 
@@ -66,7 +74,7 @@ class Store {
   conn: Conn = 'loading';
   error: string | null = null;
   lastSeq = 0;
-  /** True once the event log has been paged to its end: before that, what the log tells is incomplete. */
+  /** The recent log and the retained stretches of the current runs have been read. */
   historyRead = false;
 
   private changeListeners = new Set<ChangeListener>();
@@ -105,7 +113,7 @@ class Store {
 
   visible(e: RostrEvent): boolean {
     if (!filterActive()) return true;
-    if (e.type !== 'schedule_created' && e.type !== 'schedule_changed') {
+    if (e.type !== 'schedule_created' && e.type !== 'schedule_changed' && e.type !== 'schedule_removed') {
       if (!e.agent_id) return !e.node_id || this.nodes.has(e.node_id);
       // The filtered list has not yet caught up with this event.
       const agent = this.all.get(e.agent_id);
@@ -127,16 +135,12 @@ class Store {
     this.source = source;
     try {
       await this.refresh();
-      await this.loadHistory();
-      // What changed while the log was paged is in the log, not in the snapshot taken before it.
-      this.scheduleRefresh();
     } catch (err) {
       this.fail(err);
       setTimeout(() => this.start(source), 5000);
       return;
     }
-    this.follow();
-    setInterval(() => this.refresh().catch((err) => this.fail(err)), POLL_MS);
+    return this.loadHistory();
   }
 
   private fail(err: unknown) {
@@ -147,6 +151,7 @@ class Store {
 
   async refresh() {
     const started = ++this.refreshStarted;
+    const seq = this.lastSeq;
     const [nodes, agents, spaces] = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]);
     // Refetches overlap (debounce, poll, reconnect): a response older than the one applied is dropped.
     if (started < this.refreshApplied) return;
@@ -154,7 +159,16 @@ class Store {
     const previous = this.all;
     this.allNodes = new Map(nodes.map((n) => [n.id, n]));
     this.all = new Map(agents.filter((a) => !a.retired_at).map((a) => {
+      const prior = previous.get(a.id);
+      // An older poll can land after a live transition, before its debounced refetch.
+      if (prior && seq !== this.lastSeq && Date.parse(prior.status_since) > Date.parse(a.status_since)) return [a.id, prior];
       a.artifacts = artifactList(a.artifacts);
+      const since = this.statusSince.get(a.id);
+      if (prior?.status !== a.status || since !== a.status_since) {
+        // A new interval of the same status means we missed its end and restart.
+        const restart = (!prior || prior.status === a.status) && !!since && Date.parse(since) !== Date.parse(a.status_since);
+        this.setStatus(a.id, a.status, a.status_since, restart);
+      }
       // Seed activity from rostr's snapshot so recently active agents show their characters immediately while history pages.
       if (a.last_active_at) {
         const at = Date.parse(a.last_active_at);
@@ -181,17 +195,79 @@ class Store {
     this.refreshTimer = window.setTimeout(() => this.refresh().catch((err) => this.fail(err)), REFRESH_DEBOUNCE_MS);
   }
 
-  // The newest page alone can miss the start of a run. Replay in sequence, resuming at the
-  // last scanned event even if a whole page was hidden (API-GAPS.md #2).
-  private async loadHistory() {
-    for (;;) {
-      const page = await this.src.events(this.lastSeq);
-      for (const e of page.events) this.record(e);
-      if (page.next === this.lastSeq) break;
-      this.lastSeq = page.next;
+  private backfillRun(e: RostrEvent, pending: Map<string, RunCursor>) {
+    const id = e.agent_id;
+    if (!id) return;
+    const cursor = pending.get(id);
+    if (!cursor) return;
+    if (e.type === 'agent_retired' || e.type === 'exited') pending.delete(id);
+    if (e.type !== 'status_changed') return;
+    const at = Date.parse(e.at);
+    if (at > cursor.at) return;
+    if (e.data.new !== cursor.status || (cursor.first && at !== cursor.at)) {
+      pending.delete(id);
+      return;
     }
-    this.historyRead = true;
-    this.changed();
+    if (!cursor.first && cursor.status === 'working') {
+      this.runs.set(id, prependWork(this.runs.get(id), at, cursor.at));
+    }
+    const old = e.data.old;
+    if (old !== 'blocked' && old !== 'working') pending.delete(id);
+    else {
+      cursor.status = old;
+      cursor.at = at;
+      cursor.first = false;
+    }
+  }
+
+  private loadHistory() {
+    const recent: RostrEvent[] = [];
+    // First find the exact transition into the snapshot status. Only a continuous chain
+    // of pauses and resumes can add work before it. Keep one cursor per unfinished run.
+    const pending = new Map<string, RunCursor>();
+    for (const a of this.all.values()) {
+      if (a.status === 'working' || a.status === 'blocked') {
+        pending.set(a.id, { status: a.status, at: Date.parse(a.status_since), first: true });
+      }
+    }
+
+    let before: number | undefined;
+    const read = async () => {
+      try {
+        for (;;) {
+          const page = await this.src.events(before);
+          if (before === undefined) this.lastSeq = page.next;
+          for (const e of page.events) {
+            if (recent.length < MAX_EVENTS) recent.push(e);
+            if (pending.size) this.backfillRun(e, pending);
+          }
+          if (page.prev === null) break;
+          if (recent.length >= FEED_MAX) {
+            // A displayed interval (e.g. after coming online) may have no log transition.
+            const oldest = page.events.at(-1);
+            if (oldest) {
+              const at = Date.parse(oldest.at);
+              for (const [id, cursor] of pending) if (cursor.first && cursor.at > at) pending.delete(id);
+            }
+            if (!pending.size) break;
+          }
+          before = page.prev;
+        }
+      } catch (err) {
+        this.fail(err);
+        setTimeout(read, 5000);
+        return;
+      }
+      this.events = recent.reverse();
+      for (const e of this.events) this.record(e, false);
+      this.historyRead = true;
+      this.changed();
+      // The snapshot predates the newest page; the stream covers everything after it.
+      this.scheduleRefresh();
+      this.follow();
+      setInterval(() => this.refresh().catch((err) => this.fail(err)), POLL_MS);
+    };
+    return read();
   }
 
   private async follow() {
@@ -229,8 +305,14 @@ class Store {
     if (e.seq <= this.lastSeq) return;
     this.lastSeq = e.seq;
     const before = e.agent_id ? this.instances.get(e.agent_id) : undefined;
-    this.record(e);
-    this.apply(e, before);
+    this.events.push(e);
+    if (this.events.length > MAX_EVENTS + EVENTS_SLACK) this.events.splice(0, this.events.length - MAX_EVENTS);
+    // On reconnect a snapshot can already include later changes than the replay.
+    const since = e.agent_id && this.statusSince.get(e.agent_id);
+    if (!since || (e.type !== 'status_changed' && e.type !== 'exited') || Date.parse(e.at) >= Date.parse(since)) {
+      this.record(e, true);
+      this.apply(e, before);
+    }
     for (const fn of this.eventListeners) fn(e);
     if (e.agent_id || e.node_id) this.scheduleRefresh();
     this.changed();
@@ -240,28 +322,31 @@ class Store {
     if (at > (this.lastActive.get(id) ?? -Infinity)) this.lastActive.set(id, at);
   }
 
-  /** Keeps the event and the facts only the log carries (instance, status time, run); a retired agent's are dropped. */
-  private record(e: RostrEvent) {
-    this.events.push(e);
-    if (this.events.length > MAX_EVENTS + EVENTS_SLACK) this.events.splice(0, this.events.length - MAX_EVENTS);
-    const d = e.data;
-    const id = e.agent_id;
-    if (!id) return;
-    const instance = boundInstance(e);
-    if (instance) this.instances.set(id, instance);
-    if (e.type === 'agent_retired') this.forget(id);
-    if (e.type !== 'status_changed') return;
-    this.statusSince.set(id, e.at);
-    const at = Date.parse(e.at);
-    if (d.old === 'working' || d.new === 'working') this.noteActive(id, at);
-    const run = nextRun(this.runs.get(id), str(d.new), at);
+  private setStatus(id: string, status: string, since: string, restart = false) {
+    this.statusSince.set(id, since);
+    const run = nextRun(restart ? undefined : this.runs.get(id), status, Date.parse(since));
     if (run) this.runs.set(id, run);
     else this.runs.delete(id);
   }
 
+  private record(e: RostrEvent, live: boolean) {
+    const id = e.agent_id;
+    if (!id) return;
+    const instance = boundInstance(e);
+    if (instance) this.instances.set(id, instance);
+    if (e.type === 'status_changed' && (e.data.old === 'working' || e.data.new === 'working')) {
+      this.noteActive(id, Date.parse(e.at));
+    }
+    // A new agent's first events can arrive before its snapshot. Otherwise history
+    // must never replace the displayed status or its authoritative start time.
+    if (!live && this.all.has(id)) return;
+    if (e.type === 'agent_retired') this.forget(id);
+    if (e.type === 'exited') this.setStatus(id, 'exited', e.at);
+    if (e.type === 'status_changed' && e.data.new) this.setStatus(id, e.data.new, e.at);
+  }
+
   /** Patches the snapshot from a live event so the map moves before the refetch lands. `before`: the instance the agent ran in until this event. */
   private apply(e: RostrEvent, before?: string) {
-    const d = e.data;
     const agent = e.agent_id ? this.all.get(e.agent_id) : undefined;
     if (e.type.startsWith('node_')) {
       const node = e.node_id ? this.allNodes.get(e.node_id) : undefined;
@@ -277,64 +362,68 @@ class Store {
     // A start counts as a move unless the log already put this agent in that instance.
     const instance = boundInstance(e);
     const started = e.type === 'launched' || e.type === 'resumed';
-    if (instance && instance !== before && (before || started)) agent.inference = null;
+    if (instance && instance !== before && (before || started)) clearBinding(agent);
     switch (e.type) {
       case 'agent_retired':
         this.all.delete(agent.id);
         break;
-      case 'status_changed': {
-        const status = str(d.new);
-        if (status) agent.status = status;
-        if (status === 'missing') agent.inference = null;
+      case 'status_changed':
+      case 'exited': {
+        const status = e.type === 'exited' ? 'exited' : e.data.new;
+        if (!status) break;
+        agent.status = status;
+        agent.status_since = e.at;
+        if (status === 'missing' || status === 'exited' || (e.type === 'status_changed' && e.data.old === 'missing')) clearBinding(agent);
         break;
       }
-      case 'exited':
-        agent.status = 'exited';
-        break;
       case 'session_recorded': {
-        const session = str(d.new);
-        if (session !== agent.session_id) agent.inference = null;
+        const session = e.data.new;
+        if (!session || session === agent.session_id) break;
+        agent.inference = null;
+        if (session !== agent.current_session) agent.current_session = null;
         agent.session_id = session;
         break;
       }
       case 'inference_changed':
-        if (str(d.instance_id) && Object.hasOwn(d, 'new')) agent.inference = inferenceFrom(d.new);
+        if (instance && e.data.new !== undefined) agent.inference = inferenceFrom(e.data.new);
         break;
       case 'links_changed':
-        agent.links = Object.fromEntries(Object.entries(obj(d.new)).filter((kv): kv is [string, string] => typeof kv[1] === 'string'));
+        if (e.data.new) agent.links = Object.fromEntries(Object.entries(e.data.new).filter((kv): kv is [string, string] => typeof kv[1] === 'string'));
         break;
       case 'tokens_changed':
-        agent.tokens = tokenList(d.new);
+        if (e.data.new) agent.tokens = tokenList(e.data.new);
         break;
       case 'agent_changed': {
-        const changes = obj(d.changes);
+        const changes = e.data.changes;
+        if (!changes) break;
         if (Object.hasOwn(changes, 'artifacts')) agent.artifacts = artifactList(obj(changes.artifacts).new);
-        if (['kind', 'node_id', 'session_id'].some((key) => Object.hasOwn(changes, key) && obj(changes[key]).old !== obj(changes[key]).new)) agent.inference = null;
+        if (['kind', 'node_id', 'session_id'].some((key) => Object.hasOwn(changes, key) && obj(changes[key]).old !== obj(changes[key]).new)) clearBinding(agent);
         break;
       }
       case 'reports_to_changed': {
         // A new agent target is patched in now; a person or an unseen agent waits for the refetch.
-        const next = str(d.new);
+        if (e.data.new === undefined) break;
+        const next = e.data.new;
         const target = next ? this.agentByPrincipal(next) : undefined;
         if (!next) agent.reports_to = null;
         else if (target) agent.reports_to = { type: 'agent', principal_id: next, agent_id: target.id, name: target.name, space: target.space_slug, retired: false };
         break;
       }
       default: {
-        if (e.type !== 'address_changed' && !e.type.startsWith('channel_')) return;
-        const id = str(d.channel_id);
-        const channel = agent.channels.find((c) => c.id === d.channel_id);
+        if (e.type !== 'address_changed' && !isChannelEvent(e)) return;
+        const id = e.data.channel_id;
+        const channel = agent.channels.find((c) => c.id === id);
         if (e.type === 'channel_added') {
           if (!id || channel) return;
-          const added: Channel = { id, type: str(d.type) ?? '?', source: 'configured', label: null, state: 'pending' };
+          const added: Channel = { id, type: e.data.type ?? '?', source: 'configured', label: null, state: 'pending' };
           agent.channels = [...agent.channels, added];
         } else if (e.type === 'channel_removed' || e.type === 'channel_gone') {
           agent.channels = agent.channels.filter((c) => c !== channel);
-          if (channel?.source === 'observed') agent.inference = null;
+          if (channel?.source === 'observed') clearBinding(agent);
         } else if (channel) {
           // An address change replaces the label; other events may omit it.
-          if (e.type !== 'address_changed') channel.state = str(d.to) ?? channel.state;
-          if (e.type === 'address_changed' || Object.hasOwn(d, 'label')) channel.label = str(d.label);
+          if (e.type !== 'address_changed') channel.state = e.data.to ?? channel.state;
+          if (e.type === 'address_changed' || e.data.label !== undefined) channel.label = e.data.label ?? null;
         }
       }
     }

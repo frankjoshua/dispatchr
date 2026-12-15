@@ -1,31 +1,21 @@
-// The working loop's order, current stop and explicit dismissals, remembered per browser
-// (API-GAPS.md #7). Old visit logs migrate into the order only; they never restrict which agents can
-// enter navigation.
+import { onPreferencesChanged, readJson, saveJson } from './storage';
+import { preferenceKeys } from './preferences';
+import { jumpLoop, savedLoop, workingLoop } from './loop';
 
-import { isObj, obj, strings } from './data';
-import { readJson, saveJson } from './storage';
-import { jumpLoop, workingLoop } from './loop';
+const KEY = preferenceKeys.loop;
 
-/** Named for the visit logs it once held; kept so saved loops survive. */
-const KEY = 'dispatchr.visits';
-interface LoopState { order: string[]; current: string | null; dismissed: Set<string> }
-
-function load(): LoopState {
-  const value = readJson(KEY);
-  const saved = obj(value);
-  const raw = Array.isArray(value) ? value : saved.visits;
-  const legacy = Array.isArray(raw) ? raw.filter((v): v is { id: string; at: number } =>
-    isObj(v) && typeof v.id === 'string' && typeof v.at === 'number' && Number.isFinite(v.at))
-    .sort((a, b) => a.at - b.at) : [];
-  return {
-    order: [...new Set([...strings(saved.order), ...legacy.map((v) => v.id)])],
-    current: typeof saved.current === 'string' ? saved.current : legacy.at(-1)?.id ?? null,
-    dismissed: new Set(strings(saved.dismissed)),
-  };
+function load() {
+  const saved = savedLoop(readJson(KEY));
+  return { ...saved, dismissed: new Set(saved.dismissed) };
 }
 
 let { order, current, dismissed } = load();
 const listeners = new Set<() => void>();
+onPreferencesChanged((changed) => {
+  if (!changed.includes('loop')) return;
+  ({ order, current, dismissed } = load());
+  for (const fn of listeners) fn();
+});
 
 function save() {
   saveJson(KEY, { order, current, dismissed: [...dismissed] });

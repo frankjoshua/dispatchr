@@ -1,6 +1,7 @@
 import type { ScheduleSource } from './schedule-store';
 import type { RostrSource, StreamItem } from './store';
-import type { Agent, Me, RNode, RostrEvent, Space, TokenCounts, UsageFrame, UsageRow } from './types';
+import type { Agent, Me, RNode, Space, TokenCounts, UsageFrame, UsageRow } from './types';
+import { parseEvent, type RostrEvent } from './events';
 import type { UsageSource } from './usage';
 
 type DemoSource = RostrSource & UsageSource & ScheduleSource & { me(): Promise<Me> };
@@ -61,8 +62,8 @@ export function createDemoSource() {
   let seq = 0;
 
   function event(agent: Agent, at: number, type: string, data: Record<string, unknown>): RostrEvent {
-    return { seq: 0, at: iso(at), type, node_id: agent.node_id, space_id: agent.space_id, agent_id: agent.id,
-      actor_id: null, data: { instance_id: agent.channels[0].id, ...data } };
+    return parseEvent({ seq: 0, at: iso(at), type, node_id: agent.node_id, space_id: agent.space_id, agent_id: agent.id,
+      actor_id: null, data: { instance_id: agent.channels[0].id, ...data } })!;
   }
 
   const firstHour = hourOf(now);
@@ -76,7 +77,8 @@ export function createDemoSource() {
       id, name, space_id: space.id, space_slug: space.slug, kind, profile: 'default', cwd: `/work/${name}`,
       workspace_label: name, session_id: `session-${i}`, resume: true, relaunch_on_exit: false, enabled: true, tags: [],
       node_id: node.id, node_name: node.name, notes: '', principal_id: `principal-${i}`, created_at: iso(now - (30 + i) * 24 * HOUR),
-      retired_at: null, status, node_state: 'online', links: {},
+      retired_at: null, status, status_since: iso(at), node_state: 'online', links: {},
+      current_session: status === 'missing' || status === 'exited' ? null : `session-${i}`,
       channels: [{ id: `pane-${i}`, type: 'herdr-pane', source: 'observed', label: `w${i}:p1 · ${name}`, state: status === 'missing' ? 'gone' : 'ok' }],
       reports_to: boss ? { type: 'agent', principal_id: boss.principal_id, agent_id: boss.id, name: boss.name, space: boss.space_slug, retired: false } : null,
       tokens: tokens.map(([name, text]) => ({ source: 'herdr-pane', name, text })),
@@ -139,7 +141,10 @@ export function createDemoSource() {
     async agents() { return Array.from(agents.values(), (a) => ({ ...a })); },
     async me() { return { principal: { id: 'demo', name: 'Demo visitor', type: 'person' }, tailscale_login: null }; },
     async schedules() { return { state: 'ready', schedules: [] }; },
-    async events(since) { return { events: history.filter((e) => e.seq > since), next: Math.max(since, seq) }; },
+    async events(before?: number) {
+      const events = history.filter((e) => before === undefined || e.seq < before).reverse();
+      return { events, next: events[0]?.seq ?? 0, prev: null };
+    },
     async *stream(since, onOpen): AsyncGenerator<StreamItem, void> {
       onOpen();
       for (const ev of history) if (ev.seq > since) yield { kind: 'event', event: ev };
@@ -152,6 +157,7 @@ export function createDemoSource() {
         const at = Date.now();
         const ev = event(agent, at, 'status_changed', { old: agent.status, new: status });
         agent.status = status;
+        agent.status_since = ev.at;
         ev.seq = ++seq;
         history.push(ev);
         if (history.length > HISTORY_LIMIT) history.shift();
@@ -182,7 +188,7 @@ export function createDemoSource() {
           for (const field of counters) total[field] += row[field];
         }
       }
-      return { rows: [...rows.values()], by: groups, from, to };
+      return { rows: [...rows.values()], by: groups, from, to, next: null };
     },
   } satisfies DemoSource;
 }

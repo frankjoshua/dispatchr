@@ -2,26 +2,21 @@ import { isObj } from './data';
 import type { ScheduleSnapshot } from './schedule-store';
 import type { Schedule } from './schedule-types';
 import type { StreamItem } from './store';
-import type { Agent, Me, RNode, RostrEvent, Space, UsageFrame, UsagePage } from './types';
+import type { Agent, EventPage, Me, RNode, Space, UsageFrame } from './types';
+import { parseEvent } from './events';
+import { ApiError, BASE, get } from './http';
+import { fetchUsage } from './usage-api';
+import { preferenceApi } from './preference-api';
 
-// GET only. Without VITE_ROSTR_URL, /v1 is on the site's origin: rostr itself in a same-origin
-// deployment, or Vite's token proxy in development.
-
-const BASE = /* @__PURE__ */ (import.meta.env.VITE_ROSTR_URL ?? '').replace(/\/+$/, '');
-
-export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, detail: string) {
-    super(`${status} ${code}: ${detail}`);
+async function events(before?: number): Promise<EventPage> {
+  const query = new URLSearchParams({ order: 'desc', limit: '1000' });
+  if (before !== undefined) query.set('before', String(before));
+  const page = await get<{ events: unknown[]; next: number; prev: number | null }>(`/v1/events?${query}`);
+  if (!Array.isArray(page.events) || !Number.isSafeInteger(page.next)
+    || (page.prev !== null && (!Number.isSafeInteger(page.prev) || (before !== undefined && page.prev >= before)))) {
+    throw new Error('Invalid event page');
   }
-}
-
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { headers: { accept: 'application/json' } });
-  if (!res.ok) {
-    const body: { error?: string; detail?: string } = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error ?? 'http_error', body.detail ?? res.statusText);
-  }
-  return res.json() as Promise<T>;
+  return { next: page.next, prev: page.prev, events: page.events.map(parseEvent).filter((e) => e !== null) };
 }
 
 export const api = {
@@ -37,19 +32,20 @@ export const api = {
         throw err;
       }),
   me: () => get<Me>('/v1/me'),
-  events: (since: number, limit = 1000) =>
-    get<{ events: RostrEvent[]; next: number }>(`/v1/events?since=${since}&limit=${limit}`),
-  usage: (q: { from?: string; to?: string; agent?: string; by: string }) =>
-    get<UsagePage>(`/v1/usage?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]))}`)
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 404) return null;
-        if (err instanceof ApiError && err.code === 'too_many_rows') return 'too-many' as const;
-        throw err;
-      }),
+  // Only the development server without a direct API origin uses the shared token proxy.
+  preferences: import.meta.env.DEV && !BASE ? undefined : preferenceApi,
+  events,
+  usage: fetchUsage,
   stream,
 };
 
 const SILENT_MS = 60_000; // rostr pings every 25 s
+
+function isUsageDelta(row: unknown): row is UsageFrame['agents'][number] {
+  return isObj(row) && typeof row.agent_id === 'string' && typeof row.space_id === 'string'
+    && Number.isFinite(row.cost) && Number.isFinite(row.input) && Number.isFinite(row.output)
+    && Number.isFinite(row.cache_read) && Number.isFinite(row.cache_write) && Number.isFinite(row.reasoning);
+}
 
 // Read the stream directly so a missing heartbeat can abort the request, including after laptop sleep.
 async function* stream(since: number, onOpen: () => void): AsyncGenerator<StreamItem> {
@@ -78,13 +74,17 @@ async function* stream(since: number, onOpen: () => void): AsyncGenerator<Stream
         const field = (name: string) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, ''));
         const data = field('data').join('\n');
         if (!data) continue;
-        const frame: unknown = JSON.parse(data);
+        let frame: unknown;
+        try { frame = JSON.parse(data); } catch { continue; }
         if (!isObj(frame)) continue;
         // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
         if (field('event')[0] === 'usage') {
-          if (Array.isArray(frame.agents)) yield { kind: 'usage', frame: frame as unknown as UsageFrame }; // shape per the contract's UsageFrame
-        } else if (typeof frame.seq === 'number') {
-          yield { kind: 'event', event: frame as unknown as RostrEvent }; // shape per the contract's Event
+          if (typeof frame.node_id !== 'string' || !Array.isArray(frame.agents)) continue;
+          const agents = frame.agents.filter(isUsageDelta);
+          if (agents.length) yield { kind: 'usage', frame: { node_id: frame.node_id, agents } };
+        } else {
+          const event = parseEvent(frame);
+          if (event) yield { kind: 'event', event };
         }
       }
     }

@@ -1,5 +1,7 @@
 // Shapes of the rostr API responses dispatchr reads (see rostr's openapi.yaml). Only the fields used here.
 
+import type { RostrEvent } from './events';
+
 export type NodeState = 'online' | 'stale' | 'offline' | string;
 
 /** The system a computer's agents run in, as its client last said. */
@@ -68,7 +70,9 @@ export interface Agent {
   profile: string;
   cwd: string;
   workspace_label: string | null;
+  /** Resume reference; usage rows match current_session instead. */
   session_id: string | null;
+  current_session: string | null;
   resume: boolean;
   relaunch_on_exit: boolean;
   enabled: boolean;
@@ -81,6 +85,7 @@ export interface Agent {
   created_at: string;
   retired_at: string | null;
   status: Status;
+  status_since: string;
   node_state: NodeState;
   channels: Channel[];
   /** Descriptive only. The target may be hidden by grants. */
@@ -122,16 +127,10 @@ export interface Me {
   tailscale_login: string | null;
 }
 
-export interface RostrEvent {
-  seq: number;
-  at: string;
-  space_id: string | null;
-  node_id: string | null;
-  agent_id: string | null;
-  actor_id: string | null;
-  type: string;
-  // Per-type payload; read it through the guards in data.ts.
-  data: Record<string, unknown>;
+export interface EventPage {
+  events: RostrEvent[];
+  next: number;
+  prev: number | null;
 }
 
 export type UsageRole = 'main' | 'advisor' | 'subagent' | 'helper';
@@ -166,6 +165,7 @@ export interface UsagePage {
   to: string;
   by: string[];
   rows: UsageRow[];
+  next: string | null;
 }
 
 /** `data` of an `event: usage` frame on /v1/stream: per agent, the change since the last stored values. */

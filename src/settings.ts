@@ -1,6 +1,7 @@
 import { DEFAULT_ARTIFACT_RULE, DEFAULT_SCHEDULE_RULE, parseRules, type BadgeRule, type BadgeRuleSet } from './badges';
 import { obj, strings } from './data';
-import { readJson, saveJson, saveRules } from './storage';
+import { onPreferencesChanged, readJson, readRaw, saveJson, saveRules, syncing } from './storage';
+import { displayChoices, displayDefaults, preferenceKeys } from './preferences';
 
 export interface Settings {
   /** Show the host's pane or thread label under the name plate. */
@@ -14,26 +15,24 @@ export interface Settings {
   navigationAttentionOnly: boolean;
 }
 
-const KEY = 'dispatchr.settings';
+const KEY = preferenceKeys.settings;
 
 function load(): Settings {
-  const saved = obj(readJson(KEY));
-  const result: Settings = { mapDetails: false, showService: true, dimQuiet: true, packQuiet: true, hideSleepers: true, navigationAttentionOnly: true };
-  for (const key of Object.keys(result) as (keyof Settings)[]) {
-    if (typeof saved[key] === 'boolean') result[key] = saved[key];
-  }
-  return result;
+  return { ...displayDefaults, ...displayChoices(readJson(KEY)) };
 }
 
 export const settings = load();
+onPreferencesChanged((changed) => {
+  if (changed.includes('settings')) Object.assign(settings, load());
+});
 
 export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]) {
   settings[key] = value;
-  saveJson(KEY, settings);
+  saveJson(KEY, syncing() ? { ...obj(readJson(KEY)), [key]: value } : settings);
 }
 
 
-const BADGE_KEYS = { rules: 'dispatchr.badges', artifacts: 'dispatchr.artifacts.badge', schedules: 'dispatchr.schedules.badge' } as const;
+const BADGE_KEYS = { rules: preferenceKeys.badges, artifacts: preferenceKeys.artifactBadge, schedules: preferenceKeys.scheduleBadge };
 type BadgeKind = keyof typeof BADGE_KEYS;
 type CountKind = Exclude<BadgeKind, 'rules'>;
 export type BadgeSaveResult = 'saved' | 'conflict' | 'unavailable';
@@ -42,7 +41,7 @@ export type BadgeSaveResult = 'saved' | 'conflict' | 'unavailable';
 let storedBadgeValues = new Map<BadgeKind, string | null>();
 
 function readBadgeSettings(): BadgeRuleSet {
-  const values = new Map((Object.keys(BADGE_KEYS) as BadgeKind[]).map((kind) => [kind, localStorage.getItem(BADGE_KEYS[kind])]));
+  const values = new Map((Object.keys(BADGE_KEYS) as BadgeKind[]).map((kind) => [kind, readRaw(BADGE_KEYS[kind])]));
   const rawRules: unknown = JSON.parse(values.get('rules') ?? '[]');
   const rules = parseRules(rawRules);
   if (!Array.isArray(rawRules) || rules.length !== rawRules.length) throw new TypeError('Invalid saved token rules');
@@ -71,8 +70,11 @@ export function reloadBadgeSettings(): boolean {
 }
 
 export function onBadgeStorageChange(fn: () => void) {
+  onPreferencesChanged((changed) => {
+    if (changed.some((field) => field === 'badges' || field === 'artifactBadge' || field === 'scheduleBadge')) fn();
+  });
   addEventListener('storage', (event) => {
-    if (event.key === null || Object.values(BADGE_KEYS).some((key) => key === event.key)) fn();
+    if (!syncing() && (event.key === null || Object.values(BADGE_KEYS).some((key) => key === event.key))) fn();
   });
 }
 
@@ -96,8 +98,14 @@ export function setCountRule(kind: CountKind, rule: BadgeRule): BadgeSaveResult 
   return result;
 }
 
-function rememberedKeys(storageKey: string) {
+function rememberedKeys(field: 'sections' | 'folded') {
+  const storageKey = preferenceKeys[field];
   const keys = new Set(strings(readJson(storageKey)));
+  onPreferencesChanged((changed) => {
+    if (!changed.includes(field)) return;
+    keys.clear();
+    for (const key of strings(readJson(storageKey))) keys.add(key);
+  });
   function toggle(key: string) {
     if (!keys.delete(key)) keys.add(key);
     saveJson(storageKey, [...keys]);
@@ -106,5 +114,5 @@ function rememberedKeys(storageKey: string) {
 }
 
 // Section keys mean folded; quiet/ keys mean expanded. Both override the default.
-export const { keys: sections, toggle: toggleSection } = rememberedKeys('dispatchr.sections');
-export const { keys: folds, toggle: toggleFold } = rememberedKeys('dispatchr.folded');
+export const { keys: sections, toggle: toggleSection } = rememberedKeys('sections');
+export const { keys: folds, toggle: toggleFold } = rememberedKeys('folded');

@@ -1,4 +1,4 @@
-import { obj, str } from './data';
+import { isChannelEvent, type RostrEvent } from './events';
 import { DEAD, GHOST, channelColor, isUp, kindOf, nodeStateOf, rgba, statusOf, type Kind } from './format';
 import { node } from './dom';
 import { runsIn } from './hosts';
@@ -14,7 +14,6 @@ import { badgeLook, badgesInStack, iconName, type Badge, type BadgeAction, type 
 import { drawIcon } from './icons';
 import { store } from './store';
 import { usage, type Helper } from './usage';
-import type { RostrEvent } from './types';
 import { SHADE, pattern, preload, setShade, sprite, stand } from './sprites';
 import { buildWorld, type Decor, type District, type Island, type Rect, type Slot, type TeamBlock, type World } from './world';
 import { coreName, NAMES_ZOOM, oneLine, plateRank, plateShown, wrapName } from './nameplate';
@@ -1666,17 +1665,17 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   }
 
   function event(e: RostrEvent) {
-    if (!animating()) return;
+    if (e.type === 'unknown' || !animating()) return;
     const id = e.agent_id;
     const name = id ? store.agents.get(id)?.name ?? 'agent' : '';
     const islandId = e.node_id ?? (id ? store.agents.get(id)?.node_id : null) ?? '';
-    const d = e.data;
+    const { type, data: d } = e;
     const float = (text: string, c: string) => { if (id) floats.add({ agent: id, text, c, t: 0 }); };
     const ring = (c: string) => { if (id) rings.add({ agent: id, c, t: 0 }); };
     const flash = (c: string) => { if (id) { const f = unitFx(id); f.flash = 1; f.flashC = c; } };
     const warp = (c: string) => { if (id) { const f = unitFx(id); f.warp = 1; f.warpC = c; } };
     const beam = (c: string) => { if (id && islandId) beams.add({ island: islandId, agent: id, c, t: 0 }); };
-    switch (e.type) {
+    switch (type) {
       case 'launched':
       case 'resumed': {
         const verb = e.type === 'launched' ? 'LAUNCHED' : 'RESUMED';
@@ -1687,15 +1686,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       case 'agent_created':
       case 'adopted':
       case 'agent_restored': {
-        const worker = str(d.reason) === 'worktree';
+        const worker = type === 'adopted' && d.reason === 'worktree';
         const title = worker ? 'NEW WORKER' : e.type === 'adopted' ? 'ADOPTED' : e.type === 'agent_restored' ? 'BACK' : 'NEW AGENT';
         warp(CYAN); float(`✚ ${title}`, CYAN);
         // Not on the map yet (it enters with the next snapshot): the event names it.
-        showBanner(title, str(obj(d.agent).name) ?? name, CYAN);
+        showBanner(title, d.agent?.name ?? name, CYAN);
         break;
       }
       case 'reports_to_changed': {
-        const next = str(d.new);
+        const next = d.new;
         const boss = next ? store.agentByPrincipal(next) : undefined;
         const c = art()?.link.color ?? (boss ? kindOf(boss.kind).c : CYAN);
         if (id && boss && world.slots.has(boss.id)) beams.add({ island: islandId, agent: boss.id, from: id, c, t: 0 });
@@ -1712,14 +1711,16 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         showBanner(e.type === 'launch_failed' ? 'LAUNCH FAILED' : 'LAUNCH REFUSED', name, RED);
         break;
       case 'status_changed': {
-        const to = statusOf(str(d.new) ?? '?');
+        const to = statusOf(d.new ?? '?');
         ring(to.c); flash(to.c); float(`${to.icon} ${to.label}`, to.c);
         break;
       }
       case 'renamed':
-      case 'relabeled':
-        flash('#7aa8ff'); float(`✎ ${str(d.name) ?? str(d.label) ?? 'renamed'}`, '#7aa8ff');
+      case 'relabeled': {
+        const label = type === 'renamed' ? d.name ?? d.herdr_name : d.label;
+        flash('#7aa8ff'); float(`✎ ${label ?? 'renamed'}`, '#7aa8ff');
         break;
+      }
       case 'address_changed':
         beam('#7aa8ff'); float('⇢ new address', '#7aa8ff');
         break;
@@ -1751,12 +1752,12 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         if (e.node_id) boots.add({ island: e.node_id, c: GOLD, t: 0.4 });
         break;
       default:
-        if (e.type.startsWith('channel_') && id) {
-          const to = str(d.to) ?? e.type.slice(8);
+        if (id && isChannelEvent(e)) {
+          const to = e.data.to ?? e.type.slice(8);
           const good = to === 'attached' || to === 'ok' || e.type === 'channel_added';
           const c = good ? BUZZ : to === 'pending' ? '#ffb547' : RED;
           if (good) unitFx(id).wave = 1;
-          ring(c); float(`⌁ ${str(d.type) ?? 'channel'} ${e.type === 'channel_added' ? 'added' : to}`, c);
+          ring(c); float(`⌁ ${e.data.type ?? 'channel'} ${e.type === 'channel_added' ? 'added' : to}`, c);
         }
     }
   }

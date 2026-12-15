@@ -15,6 +15,11 @@ export function runTime(run: Run, now: number): number {
   return run.worked + (run.since === null ? 0 : Math.max(0, now - run.since));
 }
 
+/** An earlier working stretch found while paging backwards, before the current stretch or pause. */
+export function prependWork(run: Run | undefined, start: number, end: number): Run {
+  return { worked: (run?.worked ?? 0) + Math.max(0, end - start), since: run?.since ?? null };
+}
+
 /**
  * The run after a status change to `status` at `at` (ms): working starts one or resumes a blocked
  * one, blocked banks the stretch worked so far, anything else ends it (undefined).
@@ -24,6 +29,6 @@ export function nextRun(run: Run | undefined, status: string | null, at: number)
     if (!run) return { worked: 0, since: at };
     return run.since === null ? { worked: run.worked, since: at } : run;
   }
-  if (status === 'blocked') return run && run.since !== null ? { worked: run.worked + at - run.since, since: null } : run;
+  if (status === 'blocked') return run && run.since !== null ? { worked: runTime(run, at), since: null } : run;
   return undefined;
 }

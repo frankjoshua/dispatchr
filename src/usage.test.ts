@@ -1,43 +1,11 @@
-import { beforeAll, describe, expect, it } from 'vitest';
-import { store } from './store';
-import { helpersOf, newestSessions, usage } from './usage';
-import type { UsageRow } from './types';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StreamItem } from './store';
+import { helpersOf, type UsageSource } from './usage';
+import type { Agent, UsageFrame, UsagePage, UsageRow } from './types';
 import { testAgent } from './test-fixtures';
 
 const HOUR_MS = 3_600_000;
 const row = (r: Partial<UsageRow>): UsageRow => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0, cost_complete: true, ...r });
-
-describe('newestSessions', () => {
-  const EARLY = '2026-10-19T10:00:00.000Z', LATE = '2026-10-19T11:00:00.000Z';
-  const sessions = (rows: UsageRow[]) => Object.fromEntries([...newestSessions(rows)].map(([id, s]) => [id, s.session]));
-
-  it("picks each agent's session with the newest usage hour, in whatever order the rows come", () => {
-    const rows = [
-      row({ agent_id: 'one', session: 'second', hour: LATE }),
-      row({ agent_id: 'one', session: 'first', hour: EARLY }),
-      row({ agent_id: 'two', session: 'first', hour: EARLY }),
-      row({ agent_id: 'one', session: 'second', hour: EARLY }),
-    ];
-    expect(sessions(rows)).toEqual({ one: 'second', two: 'first' });
-    expect(sessions([...rows].reverse())).toEqual({ one: 'second', two: 'first' });
-  });
-
-  it('breaks a tie on the hour by the greater session ref', () => {
-    const a = row({ agent_id: 'one', session: 'session-a', hour: LATE }), b = row({ agent_id: 'one', session: 'session-b', hour: LATE });
-    expect(sessions([a, b])).toEqual({ one: 'session-b' });
-    expect(sessions([b, a])).toEqual({ one: 'session-b' });
-    // The hour decides first: a greater ref in an older hour loses.
-    expect(sessions([a, row({ agent_id: 'one', session: 'session-z', hour: EARLY })])).toEqual({ one: 'session-a' });
-  });
-
-  it('ignores rows that name no agent, session or hour', () => {
-    expect(sessions([
-      row({ session: 'stray', hour: LATE }),
-      row({ agent_id: 'one', hour: LATE }),
-      row({ agent_id: 'one', session: 'undated' }),
-    ])).toEqual({});
-  });
-});
 
 describe('helpersOf', () => {
   it("lists each agent's named subagents and advisors, the busiest first by every kind of token", () => {
@@ -67,65 +35,120 @@ describe('helpersOf', () => {
   });
 });
 
-describe('current session', () => {
-  let rows: UsageRow[] = [];
-  /** How many rows this rostr serves at once, and how often it has refused an answer for being more. */
-  let page = Infinity, refused = 0;
-  beforeAll(() => usage.start({
-    usage: async (q) => {
-      const answer = rows.filter((r) => (!q.agent || r.agent_id === q.agent) && (!q.from || !r.hour || r.hour >= q.from) && (!q.to || !r.hour || r.hour < q.to));
-      if (answer.length > page) { refused += 1; return 'too-many'; }
-      return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: answer };
+const spent = (session: string, hoursAgo: number, cost: number, agent_id = 'one') => row({
+  agent_id, session, role: 'main', name: null, model: 'model', cost,
+  hour: new Date((Math.floor(Date.now() / HOUR_MS) - hoursAgo) * HOUR_MS).toISOString(),
+});
+
+async function live(agents: Agent[], rows: UsageRow[]) {
+  // Static imports would keep the previous test's store, stream listeners and usage totals after resetModules.
+  const { store } = await import('./store');
+  const { usage } = await import('./usage');
+  const frame = Promise.withResolvers<UsageFrame>();
+  const source: UsageSource = {
+    usage: async (q) => ({
+      from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), next: null,
+      rows: rows.filter((r) => !q.from || !r.hour || r.hour >= q.from),
+    }),
+  };
+  usage.start(source);
+  await store.start({
+    nodes: async () => [], spaces: async () => [], agents: async () => structuredClone(agents),
+    events: async () => ({ events: [], next: 0, prev: null }),
+    async *stream(_since, onOpen): AsyncIterable<StreamItem> {
+      onOpen();
+      yield { kind: 'usage', frame: await frame.promise };
+      await new Promise(() => {});
     },
-  }));
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  return {
+    usage, store, source,
+    async send(cost: number) {
+      frame.resolve({ node_id: 'node', agents: [{ ...row({ cost, output: 10 }), agent_id: 'one', space_id: 'work-space' }] });
+      await vi.advanceTimersByTimeAsync(0);
+    },
+  };
+}
 
-  /** Usage of agent `one` in `session`, in the hour `hoursAgo` before this one. */
-  const spent = (session: string, hoursAgo: number, cost: number) => row({
-    agent_id: 'one', session, role: 'main', name: null, model: 'model', cost,
-    hour: new Date((Math.floor(Date.now() / HOUR_MS) - hoursAgo) * HOUR_MS).toISOString(),
+describe('current session', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-19T12:30:00Z'));
+    vi.stubGlobal('window', globalThis);
+  });
+  afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('matches both id and current session, not the saved reference or newest usage, including hourly spend', async () => {
+    const one = testAgent('one', { session_id: 'saved', current_session: 'bound' });
+    const { usage } = await live([one], [
+      spent('saved', 0, 20), spent('bound', 2, 3), spent('bound', 2, 40, 'other'),
+      { ...spent('bound', 30 * 24, 5), role: 'advisor', name: 'critic', reasoning: 7, cost_complete: false },
+    ]);
+    usage.watch('one');
+    await vi.advanceTimersByTimeAsync(0);
+    const u = usage.agents.get('one')!;
+    expect(u).toMatchObject({ session: 'bound', cost: 8, tokens: 7, complete: false });
+    expect(u.roles.get('advisor')?.names.get('critic')?.cost).toBe(5);
+    expect(u.models.get('model')?.cost).toBe(8);
+    expect(usage.hours.slice(-3)).toEqual([3, 0, 0]);
   });
 
-  /** What usage shows for agent `one` with `recorded` as rostr's session for it, given `usageRows`. */
-  async function shown(recorded: string | null, usageRows: UsageRow[]) {
-    const one = testAgent('one', { session_id: recorded });
-    store.all = new Map([[one.id, one]]);
-    rows = usageRows;
-    await usage.refresh();
-    const u = usage.agents.get(one.id);
-    return u && { session: u.session, cost: u.cost };
-  }
-
-  it('is the session rostr recorded, even when another has newer usage', async () => {
-    expect(await shown('recorded', [spent('recorded', 30, 1), spent('newer', 1, 10)])).toEqual({ session: 'recorded', cost: 1 });
+  it('uses a reader-located session before resume is recorded and a sleeping agent’s retained reference', async () => {
+    const { usage } = await live([
+      testAgent('one', { session_id: null, current_session: 'reader' }),
+      testAgent('sleeping', { enabled: false, session_id: 'saved', current_session: 'saved' }),
+    ], [spent('reader', 1, 3), spent('saved', 30 * 24, 5, 'sleeping'), spent('other', 1, 10, 'sleeping')]);
+    expect(usage.agents.get('one')?.cost).toBe(3);
+    expect(usage.agents.get('sleeping')?.cost).toBe(5);
+    expect(usage.total().cost).toBe(8);
   });
 
-  it('is the session with the newest usage when rostr has recorded none', async () => {
-    expect(await shown(null, [spent('older', 30, 1), spent('newer', 1, 10), spent('newer', 2, 5)])).toEqual({ session: 'newer', cost: 15 });
+  it.each(['missing', 'exited'])('attributes no spend to a %s agent, but keeps helper and recency evidence', async (status) => {
+    const { usage, store, send } = await live([testAgent('one', { status, session_id: 'saved', current_session: null })],
+      [{ ...spent('saved', 1, 5), role: 'subagent', name: 'scout' }]);
+    expect(store.lastActive.get('one')).toBe(Date.parse('2026-10-19T12:00:00Z'));
+    expect(usage.helpers.get('one')).toEqual([{ role: 'subagent', name: 'scout' }]);
+    expect(usage.agents.has('one')).toBe(false);
+    await send(9);
+    expect(usage.agents.has('one')).toBe(false);
+    expect(usage.rate()).toBe(0);
   });
 
-  it('is the greater session ref when two sessions spent in the same newest hour', async () => {
-    expect(await shown(null, [spent('session-b', 2, 2), spent('session-a', 2, 1)])).toEqual({ session: 'session-b', cost: 2 });
+  it('picks up a silent poll change and ignores old totals and hourly requests finishing later', async () => {
+    const one = testAgent('one', { current_session: 'old' });
+    const { usage, store, source } = await live([one], [spent('old', 0, 8), spent('new', 1, 4)]);
+    const pending = Promise.withResolvers<UsagePage>();
+    const answer = source.usage;
+    source.usage = () => pending.promise;
+    usage.watch('one');
+    const earlier = usage.refresh();
+    source.usage = answer;
+    one.current_session = 'new';
+    await store.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usage.agents.get('one')).toMatchObject({ session: 'new', cost: 4 });
+    expect(usage.hours.slice(-2)).toEqual([4, 0]);
+    pending.resolve({ from: '', to: '', by: [], rows: [spent('old', 0, 8)], next: null });
+    await earlier;
+    expect(usage.total().cost).toBe(4);
+    expect(usage.hours.slice(-2)).toEqual([4, 0]);
   });
 
-  it('is still the newest session when the agent has spent nothing for over a week', async () => {
-    expect(await shown(null, [spent('long-ago', 60 * 24, 2), spent('last-month', 30 * 24, 1)])).toEqual({ session: 'last-month', cost: 1 });
-  });
-
-  it('shows nothing for an agent without a session or usage', async () => {
-    expect(await shown(null, [])).toBeUndefined();
-  });
-
-  it('reads usage that rostr serves only in pieces: every row once, and asked for in those pieces from then on', async () => {
-    const all = [spent('long', 1, 1), spent('long', 30 * 24, 2), spent('long', 90 * 24, 4), spent('long', 200 * 24, 8)];
-    page = 1;
-    try {
-      expect(await shown('long', all)).toEqual({ session: 'long', cost: 15 });
-      const cutting = refused;
-      expect(cutting).toBeGreaterThan(0);
-      expect(await shown('long', all)).toEqual({ session: 'long', cost: 15 });
-      expect(refused).toBe(cutting);
-    } finally {
-      page = Infinity;
-    }
+  it('clears live and hourly spend as soon as a binding disappears', async () => {
+    const one = testAgent('one', { current_session: 'live' });
+    const { usage, store, send } = await live([one], [spent('live', 0, 5)]);
+    usage.watch('one');
+    await vi.advanceTimersByTimeAsync(0);
+    await send(2);
+    expect(usage.total().cost).toBe(7);
+    expect(usage.hours.at(-1)).toBe(7);
+    expect(usage.rate()).toBe(2);
+    one.current_session = null;
+    await store.refresh();
+    expect(usage.total().cost).toBe(0);
+    expect(usage.hours).toEqual([]);
+    expect(usage.rate()).toBe(0);
   });
 });

@@ -1,6 +1,22 @@
 // The working loop: every available agent, in the viewer's preferred order. Filtering attention or
 // dismissing a stop never changes the underlying order, so steps can continue past a hidden selection.
 
+import { isObj, obj, strings } from './data';
+
+/** Migrate visit logs to an order, not a restriction on which agents can enter navigation. */
+export function savedLoop(value: unknown) {
+  const saved = obj(value);
+  const raw = Array.isArray(value) ? value : saved.visits;
+  const legacy = Array.isArray(raw) ? raw.filter((v): v is { id: string; at: number } =>
+    isObj(v) && typeof v.id === 'string' && typeof v.at === 'number' && Number.isFinite(v.at))
+    .sort((a, b) => a.at - b.at) : [];
+  return {
+    order: [...new Set([...strings(saved.order), ...legacy.map((v) => v.id)])],
+    current: typeof saved.current === 'string' ? saved.current : legacy.at(-1)?.id ?? null,
+    dismissed: strings(saved.dismissed),
+  };
+}
+
 export type LoopMove = 'jump' | 'step';
 
 /** All candidates, once each: saved order first, then newcomers in the supplied order. */

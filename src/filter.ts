@@ -1,14 +1,15 @@
 import { obj, strings } from './data';
-import { readJson, saveJson } from './storage';
+import { onPreferencesChanged, readJson, saveJson } from './storage';
+import { preferenceKeys } from './preferences';
 import { serviceById, serviceOf } from './service';
 import type { Agent } from './types';
 
-// What the viewer focuses on, remembered per browser: agents in any of the chosen spaces, with any of
+// What the viewer focuses on: agents in any of the chosen spaces, with any of
 // the chosen tags, and on any of the chosen services (each active group intersects). Nothing chosen in a
 // group means that group lets all through. Everything else in dispatchr acts as if a filtered-out agent
 // did not exist (see store.ts).
 
-const KEY = 'dispatchr.filter';
+const KEY = preferenceKeys.filter;
 
 function load() {
   const saved = obj(readJson(KEY));
@@ -21,6 +22,9 @@ function load() {
 }
 
 export const filter = load();
+onPreferencesChanged((changed) => {
+  if (changed.includes('filter')) Object.assign(filter, load());
+});
 
 export const filterActive = () => filter.spaces.size > 0 || filter.tags.size > 0 || filter.services.size > 0;
 
@@ -57,6 +61,6 @@ export function facets(
 }
 
 export function saveFilter() {
-  saveJson(KEY, { spaces: [...filter.spaces], tags: [...filter.tags], services: [...filter.services] });
+  saveJson(KEY, { ...obj(readJson(KEY)), spaces: [...filter.spaces], tags: [...filter.tags], services: [...filter.services] });
 }
 

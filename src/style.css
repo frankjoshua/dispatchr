@@ -143,6 +143,7 @@ body.demo #who { display: none; }
   display: grid; gap: 8px;
 }
 .settings-menu[hidden] { display: none; }
+#settings-menu { max-height: calc(100dvh - 90px); overflow-y: auto; }
 .settings-menu h3, .badges-dialog h3 { margin: 0; font: 700 10px var(--mono); letter-spacing: 0.22em; color: var(--head); }
 .settings-menu .who { margin: 0; font: 11px/1.45 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
 .settings-menu .who b { color: var(--txt); }

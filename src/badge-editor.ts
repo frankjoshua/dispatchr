@@ -4,6 +4,7 @@ import { ICONS, iconSvg } from './icons';
 import { esc } from './format';
 import { badges, onBadgeStorageChange, reloadBadgeSettings, setBadgeRules, setCountRule } from './settings';
 import { store } from './store';
+import { syncing } from './storage';
 
 const NEW_COLOR = '#58a6ff';
 /** The count rules' rows in the editor, apart from the token rules (rows 0, 1, …). */
@@ -59,7 +60,8 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
       true, result === 'conflict');
       return;
     }
-    saveStatus(`${i === ARTIFACT_ROW ? 'Artifact rule' : i === SCHEDULE_ROW ? 'Schedule rule' : 'Token rules'} saved in this browser.`);
+    const what = i === ARTIFACT_ROW ? 'Artifact rule' : i === SCHEDULE_ROW ? 'Schedule rule' : 'Token rules';
+    saveStatus(syncing() ? `${what} applied. See Settings for sync status.` : `${what} saved in this browser.`);
     onChange();
     renderSeen();
     const json = dialog.querySelector<HTMLTextAreaElement>('[data-json]');
@@ -212,7 +214,8 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
 
   function open() {
     const loaded = reloadBadgeSettings();
-    saveMessage = loaded ? 'Changes save automatically in this browser only.' : 'Could not read saved rules from browser storage.';
+    saveMessage = !loaded ? 'Could not read saved rules.'
+      : syncing() ? 'Changes apply automatically. See Settings for sync status.' : 'Changes save automatically in this browser only.';
     saveFailed = !loaded;
     reloadAvailable = false;
     rows = badges.rules.map((r) => ({ ...r }));
@@ -233,10 +236,9 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
   }
 
   onBadgeStorageChange(() => {
-    if (dialog.hidden) {
-      if (reloadBadgeSettings()) onChange();
-    } else {
-      saveStatus('Settings changed in another tab. Reload saved rules before editing again.', true, true);
+    if (reloadBadgeSettings()) onChange();
+    if (!dialog.hidden) {
+      saveStatus(`Settings changed ${syncing() ? 'elsewhere' : 'in another tab'}. Reload saved rules before editing again.`, true, true);
     }
   });
 

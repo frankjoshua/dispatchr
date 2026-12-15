@@ -6,6 +6,7 @@ import { esc } from './format';
 import { portraitArt } from './painters';
 import { spriteUrl } from './sprites';
 import { store } from './store';
+import { syncing } from './storage';
 import { theme } from './theme';
 
 interface Row extends CharacterRule { key: number }
@@ -165,7 +166,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     }
     keepDraft = result === 'unavailable';
     setStatus(result === 'saved'
-      ? `${reset ? 'Defaults restored' : 'Characters applied'} and saved in this browser only.`
+      ? `${reset ? 'Defaults restored' : 'Characters applied'}${syncing() ? '. See Settings for sync status.' : ' and saved in this browser only.'}`
       : 'Applied in this tab only: browser storage is unavailable or full. These changes will not survive a reload.', keepDraft);
     onChange();
   }
@@ -183,7 +184,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     loadRows();
     keepDraft = conflict = false;
     renderRows();
-    setStatus('Saved rules reloaded. Custom rules are stored in this browser only.');
+    setStatus('Saved rules reloaded.');
     onChange();
   }
 
@@ -259,7 +260,8 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     if (!initialized || (!keepDraft && !conflict)) {
       const loaded = reloadCharacterSettings();
       loadRows();
-      setStatus(loaded ? 'Custom rules are saved in this browser only.' : 'Browser storage could not be read. Changes can still apply in this tab.', !loaded);
+      setStatus(!loaded ? 'Saved rules could not be read. Changes can still apply in this tab.'
+        : syncing() ? 'Save and apply to sync custom rules with rostr.' : 'Custom rules are saved in this browser only.', !loaded);
       onChange();
     }
     renderRows();
@@ -277,9 +279,10 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     if (loaded) onChange();
     if (dialog.open || keepDraft) {
       conflict = true;
+      const where = syncing() ? 'elsewhere' : 'in another tab';
       setStatus(loaded
-        ? 'Rules changed in another tab and are now shown on the map. Your draft is kept; reload saved rules before applying.'
-        : 'Rules changed in another tab, but could not be read. Your draft is kept; reload saved rules before applying.', true);
+        ? `Rules changed ${where} and are now shown on the map. Your draft is kept; reload saved rules before applying.`
+        : `Rules changed ${where}, but could not be read. Your draft is kept; reload saved rules before applying.`, true);
     } else if (loaded) {
       initialized = false;
     }

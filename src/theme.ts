@@ -1,3 +1,6 @@
+import { onPreferencesChanged, readRaw, saveTheme } from './storage';
+import { preferenceKeys } from './preferences';
+
 export type ThemeId = 'neon' | 'farm' | 'lab' | 'cubicles';
 export const THEMES: { id: ThemeId; label: string }[] = [
   { id: 'neon', label: 'Neon city' },
@@ -113,11 +116,10 @@ const CUBICLES= palette({
 });
 
 const PALETTES: Record<ThemeId, Palette> = { neon: NEON, farm: FARM, lab: LAB, cubicles: CUBICLES };
-const KEY = 'dispatchr.theme';
 
 function stored(): ThemeId {
   try {
-    const v = localStorage.getItem(KEY);
+    const v = readRaw(preferenceKeys.theme);
     return THEMES.find((t) => t.id === v)?.id ?? 'neon';
   } catch {
     return 'neon';
@@ -134,9 +136,8 @@ export const theme = {
   set(id: ThemeId) {
     if (id === current) return;
     current = id;
-    try { localStorage.setItem(KEY, id); } catch { /* private mode: not remembered */ }
+    saveTheme(id);
     applyTheme();
-    for (const fn of listeners) fn();
   },
   onChange(fn: () => void) { listeners.add(fn); },
 };
@@ -147,6 +148,12 @@ export const pal = (): Palette => PALETTES[current];
 function applyTheme() {
   document.body.dataset.theme = current;
   document.body.classList.toggle('painted', theme.painted);
+  for (const fn of listeners) fn();
 }
 
+onPreferencesChanged((changed) => {
+  if (!changed.includes('theme')) return;
+  current = stored();
+  applyTheme();
+});
 applyTheme();

@@ -39,7 +39,7 @@ export class Schedules {
       this.started = true;
       store.onOpen(() => { void this.refresh(); });
       store.onEvent((e) => {
-        if (e.type === 'schedule_created' || e.type === 'schedule_changed') void this.refresh();
+        if (e.type === 'schedule_created' || e.type === 'schedule_changed' || e.type === 'schedule_removed') void this.refresh();
       });
       setInterval(() => {
         // A slow request already refreshes inventory; polls must not keep invalidating it.

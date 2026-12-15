@@ -18,24 +18,25 @@ afterEach(() => { vi.useRealTimers(); });
 describe('demo source', () => {
   it('starts with the README org and the run history that explains its snapshot', async () => {
     const demo = createDemoSource();
-    const [nodes, spaces, agents, history] = await Promise.all([demo.nodes(), demo.spaces(), demo.agents(), demo.events(0)]);
+    const [nodes, spaces, agents, history] = await Promise.all([demo.nodes(), demo.spaces(), demo.agents(), demo.events()]);
     expect(nodes.map((n) => [n.name, n.agent_count])).toEqual([['workstation', 12], ['studio', 8]]);
     expect(spaces.map((s) => s.name)).toEqual(['Product', 'Research', 'Personal']);
     const darkMode = agents.find((a) => a.name.startsWith('feat-dark-mode'))!;
     expect(darkMode.reports_to).toMatchObject({ agent_id: agents.find((a) => a.name === 'juniper')?.id });
     for (const agent of agents) {
       const transitions = history.events.filter((e) => e.agent_id === agent.id && e.type === 'status_changed');
-      expect(transitions[0].data.new).toBe('working');
-      expect(transitions.at(-1)?.data.new).toBe(agent.status);
+      expect(transitions.at(-1)?.data.new).toBe('working');
+      expect(transitions[0].data.new).toBe(agent.status);
+      expect(transitions[0].at).toBe(agent.status_since);
       expect(agent.links).toEqual({});
     }
-    expect(history.events.map((e) => e.at)).toEqual(history.events.map((e) => e.at).sort());
-    expect(await demo.events(history.next)).toEqual({ events: [], next: history.next });
+    expect(history.events.map((e) => e.at)).toEqual(history.events.map((e) => e.at).sort().reverse());
+    expect(await demo.events(1)).toEqual({ events: [], next: 0, prev: null });
   });
 
   it('streams work, completion and blocking, updates snapshots, and replays only unseen events', async () => {
     const demo = createDemoSource();
-    const { next } = await demo.events(0);
+    const { next } = await demo.events();
     const open = vi.fn();
     const stream = demo.stream(next, open)[Symbol.asyncIterator]();
     const seen = [];
@@ -44,6 +45,7 @@ describe('demo source', () => {
       expect(event.seq).toBe(next + i);
       const current = (await demo.agents()).find((a) => a.id === event.agent_id);
       expect(current?.status).toBe(event.data.new);
+      expect(current?.status_since).toBe(event.at);
       seen.push([current?.name, event.data.old, event.data.new]);
     }
     await stream.return?.(undefined);
@@ -52,9 +54,9 @@ describe('demo source', () => {
     expect(seen).toContainEqual(['rook', 'working', 'done']);
     expect(seen).toContainEqual(['rook', 'working', 'blocked']);
     const since = next + 7;
-    const { events } = await demo.events(since);
+    const { events } = await demo.events();
     const reopened = demo.stream(since, () => {})[Symbol.asyncIterator]();
-    expect(events).toHaveLength(1);
+    expect(events.filter((e) => e.seq > since)).toHaveLength(1);
     expect((await reopened.next()).value).toEqual({ kind: 'event', event: events[0] });
     expect((await nextTick(reopened)).event.seq).toBe(events[0].seq + 1);
     await reopened.return?.(undefined);
@@ -65,7 +67,7 @@ describe('demo source', () => {
     const demo = createDemoSource();
     const q = { agent: 'atlas', by: 'session,hour' };
     const before = await demo.usage(q);
-    const stream = demo.stream((await demo.events(0)).next, () => {})[Symbol.asyncIterator]();
+    const stream = demo.stream((await demo.events()).next, () => {})[Symbol.asyncIterator]();
     const { frames } = await nextTick(stream);
     await stream.return?.(undefined);
     const atlas = (await demo.agents()).find((a) => a.name === 'atlas')!;
@@ -83,16 +85,16 @@ describe('demo source', () => {
 
   it('keeps a bounded replay after hours of running', async () => {
     const demo = createDemoSource();
-    const initial = (await demo.events(0)).next;
+    const initial = (await demo.events()).next;
     const stream = demo.stream(initial, () => {})[Symbol.asyncIterator]();
     for (let i = 0; i < 305; i++) await nextTick(stream);
     vi.setSystemTime(new Date('2026-06-03T12:30:00Z'));
     await nextTick(stream);
     await stream.return?.(undefined);
-    const page = await demo.events(0);
+    const page = await demo.events();
     expect(page.next).toBe(initial + 306);
     expect(page.events).toHaveLength(300);
-    expect(page.events[0].seq).toBe(page.next - page.events.length + 1);
+    expect(page.events.at(-1)?.seq).toBe(page.next - page.events.length + 1);
     const usage = await demo.usage({ agent: 'atlas', by: 'hour' });
     expect(usage?.rows.map((row) => row.hour)).toEqual(['2026-06-03T12:00:00.000Z']);
   });

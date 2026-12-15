@@ -7,6 +7,9 @@ import { trackPress } from './dom';
 import { hostVersion, launches, reports, runsIn } from './hosts';
 import type { MapTap, MapView } from './map';
 import type { api } from './api';
+import { BASE } from './http';
+import { connectPreferences, onPreferencesChanged } from './storage';
+import type { SyncState } from './preferences';
 import { ledger, mountCounter, usageBlock } from './spend';
 import { facets, filter, filterActive, saveFilter } from './filter';
 import { badges, folds, sections, setSetting, settings, toggleFold, toggleSection } from './settings';
@@ -17,7 +20,7 @@ import { mountArtifactPanel } from './artifact-panel';
 import { badgeLook, badgesFor, coalesce, iconName, type Badge } from './badges';
 import { iconSvg } from './icons';
 import { hasOwnTab, openLink, type AgentLink, type Tab } from './tabs';
-import { store } from './store';
+import { FEED_MAX, store } from './store';
 import { groupAgents, teamMembers } from './teams';
 import { byRecency, foldQuiet, isQuiet, type Item } from './presence';
 import { presence } from './presence-state';
@@ -27,7 +30,8 @@ import { spriteUrl } from './sprites';
 import { castFor } from './inference';
 import { serviceById, serviceOf } from './service';
 import { THEMES, theme } from './theme';
-import type { Agent, InferenceEffort, InferenceModel, RostrEvent } from './types';
+import type { Agent, InferenceEffort, InferenceModel } from './types';
+import type { RostrEvent } from './events';
 import { usage } from './usage';
 import { currentScheduleCounts, schedules } from './schedule-store';
 import { mountUpcoming } from './schedule-panel';
@@ -56,9 +60,8 @@ function observationSource(value: InferenceModel | InferenceEffort | null | unde
   return ` <small class="observation-source">source ${esc(value.source)} · ${value.reported_at ? `reported <time title="${esc(value.reported_at)}">${esc(ago(value.reported_at))}</time>` : 'time not reported'}</small>`;
 }
 
-const FEED_MAX = 300;
 
-export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
+export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<Pick<typeof api, 'preferences'>>) {
   const stats = $('#stats'), conn = $('#conn'), nodes = $('#nodes'), nodesCount = $('#nodes-count');
   const roster = $('#roster'), unitsCount = $('#units-count'), card = $('#card'), feed = $('#feed'), ledgerEl = $('#ledger');
   const badgesDialog = $('#badges-dialog');
@@ -574,7 +577,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
           <dt>folder</dt><dd class="path" title="${esc(a.cwd)}">${esc(a.cwd)}</dd>
           <dt>${esc(host.instance)}</dt><dd>${where ? `<code>${esc(where)}</code>` : '<span class="dim">not reported</span>'}</dd>
           <dt>computer</dt><dd>${esc(a.node_name)} <span style="color:${nodeStateOf(node?.state ?? a.node_state).c}">${esc(nodeStateOf(node?.state ?? a.node_state).label)}</span>${host.name ? ` · ${esc(host.name)}` : ''}</dd>
-          <dt>session</dt><dd class="path" title="${esc(a.session_id ?? '')}">${a.session_id ? esc(basename(a.session_id)) : '<span class="dim">none recorded</span>'}</dd>
+          <dt>session</dt><dd class="path" title="${esc(a.current_session ?? '')}">${a.current_session ? esc(basename(a.current_session)) : '<span class="dim">unknown</span>'}</dd>
+          ${a.session_id && a.session_id !== a.current_session ? `<dt>resume</dt><dd class="path" title="${esc(a.session_id)}">${esc(basename(a.session_id))}</dd>` : ''}
           ${model}
           ${effort}
           <dt>profile</dt><dd><code>${esc(a.profile)}</code>${a.workspace_label ? ` · workspace ${esc(a.workspace_label)}` : ''}</dd>
@@ -632,7 +636,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
 
   function feedItem(e: RostrEvent, navigates = false): string {
     const d = describe(e);
-    return `<li class="${d.quiet ? 'quiet' : ''}" data-agent="${esc(e.agent_id ?? '')}"${navigates && e.agent_id ? ' tabindex="0"' : ''} style="--c:${d.c}" title="${esc(new Date(e.at).toLocaleString())} · ${esc(e.type)} · seq ${e.seq}">
+    const type = e.type === 'unknown' ? e.wireType : e.type;
+    return `<li class="${d.quiet ? 'quiet' : ''}" data-agent="${esc(e.agent_id ?? '')}"${navigates && e.agent_id ? ' tabindex="0"' : ''} style="--c:${d.c}" title="${esc(new Date(e.at).toLocaleString())} · ${esc(type)} · seq ${e.seq}">
       <time>${clock(e.at)}</time><i>${esc(d.icon)}</i><span><b>${esc(d.who)}</b> ${d.what}</span></li>`;
   }
 
@@ -772,6 +777,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   function bindCheckbox(selector: string, key: keyof typeof settings, changed?: () => void) {
     const input = $<HTMLInputElement>(selector);
     input.checked = settings[key];
+    onPreferencesChanged((changed) => { if (changed.includes('settings')) input.checked = settings[key]; });
     input.addEventListener('change', () => {
       setSetting(key, input.checked);
       changed?.();
@@ -823,15 +829,43 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     if (!settingsMenu.hidden && !(e.target as HTMLElement).closest('.settings')) openSettings(false);
   });
 
-  const who = $('#who');
+  const who = $('#who'), syncStatus = $('#preference-status');
+  const messages: Record<SyncState, string> = {
+    loading: 'Loading your settings…',
+    pending: 'Saving your settings…',
+    synced: 'Settings synced with rostr.',
+    conflict: 'Settings changed elsewhere. Kept saved values for conflicting edits. Review before editing again.',
+    offline: 'Settings not synced. Retrying on reconnect.',
+    oversize: 'Settings exceed 64 KiB. Reduce saved rules or navigation history to sync.',
+  };
+  const showSync = (state: SyncState) => {
+    syncStatus.hidden = false;
+    syncStatus.textContent = messages[state];
+  };
   const loadWho = () => source.me().then((m) => {
     who.innerHTML = m.tailscale_login
       ? `Viewing as <b>${esc(m.principal.name)}</b> · ${esc(m.tailscale_login)} via Tailscale`
       : `Viewing as <b>${esc(m.principal.name)}</b> · a shared token: everyone sees the same`;
-  }).catch(() => { who.textContent = 'rostr did not say who you are'; });
+    if (source.preferences) return connectPreferences(`${BASE}/${m.principal.id}`, source.preferences, showSync);
+  }).catch(() => {
+    who.textContent = 'rostr did not say who you are';
+    if (source.preferences) showSync('offline');
+  });
   store.onOpen(loadWho);
+  if (source.preferences) {
+    // Preferences are not part of the event stream.
+    void loadWho();
+    addEventListener('online', loadWho);
+    setInterval(() => { if (!document.hidden) void loadWho(); }, 60_000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void loadWho(); });
+    onPreferencesChanged((changed) => {
+      if (changed.includes('folded')) applyFolds();
+      if (changed.includes('filter')) feedStale = true;
+      store.refilter();
+    });
+  }
 
-  // ─── filter: spaces, services and tags apply immediately and are remembered per browser.
+  // ─── filter: spaces, services and tags
 
   const filterBtn = $('#filter-btn'), filterMenu = $('#filter-menu'), filterCount = $('#filter-count'), filterbar = $('#filterbar');
   let feedStale = false;
