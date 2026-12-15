@@ -39,8 +39,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Model character** — the graphic identity chosen from an agent's reported model: gold blazer for
   Astra, burgundy waistcoat for Fable, orange cardigan for Opus, purple headset for Sonnet, blue
   shirt for Sol, teal jacket for Neon/Gemini, coral sweater for Terra/fast models, green hoodie for
-  GPT/Codex. New unrecognized models automatically receive a stable character by capability tier or
-  model family so new releases stay distinct. Each has matching art in all four themes.
+  GPT/Codex. Unrecognized models get a stable character by tier or family. More than one model
+  can share a character. Each character has matching art in all four themes.
   **Settings → Model characters…** overrides these defaults with ordered model-name or wildcard
   rules, saved in this browser. Unreported models keep their runtime character; choosing a graphic
   does not change the model or its reported evidence.
@@ -69,8 +69,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Recent** — among the most recently active: lit, and for the top eight, name plates on at any zoom.
 - **Asleep** — idle or done and quiet for over an hour: only its place shows, no character. Only its own
   activity wakes it; selecting or looking at it does not.
-- **Packed away** — quiet for over a week: off the map, counted on its computer's and space's labels;
-  search and the lists still find it.
+- **Packed away** — off the map and units list, but counted on the computer and space labels.
+  Search, Spend and the working loop can still find it.
 - **Needs you** — blocked: lit and awake whatever else. (An alarm badge calls for attention too, but
   over a quiet place: it does not make the agent look active.)
 
@@ -110,10 +110,10 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   info, artifacts, Upcoming and agent links.
 - **Web link** — an agent's `web` link: the agent where it runs, its pane in a web terminal or its
   thread in T3 Code. What a double tap opens.
-- **Shared tab** — the one browser tab each kind of link reuses (every agent's web link takes turns
-  in it; **Open**). **Own tab** — an agent's tab of its own in the same window (**New tab**, or Shift +
-  double-tap), used for all that agent's links while it is open.
-- **Working loop** — the unlimited sequence of agents allowed by the space/tag filters. By default
+- **Shared tab** — the browser tab each kind of link reuses (**Open**). **Own tab** — a tab for
+  one agent and one kind of link (**New tab**, or Shift + double-tap for its web link). While open,
+  it takes precedence over the shared tab. Artifacts get own tabs by agent and URL.
+- **Working loop** — the unlimited sequence of agents allowed by the space, service and tag filters. By default
   its **loop bar** shows only agents that need attention; Settings can switch it to all agents.
   There is no visit-history requirement. A direct jump puts its target after the current agent;
   Next, Previous and Fast forward preserve that order while traversing eligible stops. The strip
@@ -122,8 +122,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Needs attention** — blocked, carrying a ruled alarm badge, or reported done, even if its character
   is asleep. Fast forward uses these same visible status facts within the working loop, skips the
   actual selected agent, and does not wake agents or change their status.
-- **Card** — the selected agent's details, open only after Show info: who it reports to, folder, status,
-  tokens, artifacts, spend, events.
+- **Unit card** — the selected agent's details (**Show info** or `I`): team, folder, host, status,
+  model, effort, channels, tokens, artifacts, schedules, spend and events.
 - **Panels** — **Computers** and the **event log** (left), the **units** list, **Spend** and **Upcoming**
   (right); on a phone, tabs. The **units list** shows the agents on the map, most recently active
   first (spaces, teams and agents alike), dimmed like the map; its sections fold, each folds its

@@ -99,27 +99,28 @@ In short:
   character. A working agent's place grows the longer its current run goes on and its character
   carries work to the computer's base; a blocked one waves at you; an idle or finished one that has
   been quiet for an hour goes home; a missing one leaves a ghost. Recently active agents are bright,
-  the rest dim, and agents quiet for a week are packed away.
+  the rest dim. Packing hides long-quiet agents from the map and units list, not from search.
 - **Live.** Every rostr event plays on the map as it happens (launches beam in, status changes ring,
   spend flies into the roof as embers, coins, drops or banknotes) and lands in the event log.
 - **Badges.** Where an agent runs reports tokens for it (a merge request's state, a
   task's title); you decide in ⚙ → Badges… which become badges over its place, with what icon, colour
   and urgency. Artifacts an agent published and schedules that target it show as counts you can open.
-- **Selecting and opening.** Tap an agent anywhere (map, units list, search, event log) to select it
-  everywhere at once; double-tap, or pick it in search, to open it where it runs (its web terminal,
-  or its thread in T3 Code) in a tab that is
-  reused rather than piling up. **Show info** in its menu opens the unit card: who it reports to,
-  its folder, session, model and effort, channels, spend and recent events.
+- **Selecting and opening.** Tap an agent on the map, in the units list or in the event log to
+  select it. Double-tap on the map or in the units list to open its web terminal or T3 Code thread.
+  In search, choose the name to open it or **Select** to stay on the map. **Show info** opens the
+  unit card: team, folder, session, model and effort, channels, spend and recent events.
 - **The working loop.** A bar along the bottom lists the agents that need you (done, blocked or
   carrying an alarm badge), or all of them; step round it and fast-forward to the next one waiting.
 - **Panels.** Computers and the event log on the left; the units list, Spend and Upcoming (rostr's
   schedule inventory) on the right; tabs on a phone.
 - **Themes.** Neon city, Farm, Lab and Cubicles: the same data, drawn by a different painter.
-- **Model characters.** Fable has a burgundy-and-gold character, distinct from Sol, in every theme.
-  In ⚙ → Model characters…, assign any of the five graphics to model names or wildcard patterns,
-  with picture previews. Cubicles also shows effort through the character's posture and desk block.
-- **Yours.** The theme, what is dimmed, packed away or hidden, a space and tag filter, badge rules and
-  model-character assignments are your settings, kept in your browser.
+- **Model characters.** In ⚙ → Model characters…, preview and assign any of eight characters to
+  model names or wildcard patterns. Unrecognized models get a consistent character by tier or family.
+  Cubicles also shows effort through posture and a desk block.
+- **Service markers.** The letter on a name plate or units-list row identifies the AI service,
+  independently of the character. **Filter → Services** and **Spend → By Service** use the same grouping.
+- **Yours.** Your browser remembers the theme, dimming, packing, sleepers, space/service/tag filters,
+  badge rules, model-character assignments and working loop.
 
 ### Keys
 
@@ -140,22 +141,26 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 - **Data:** `src/api.ts` (GET calls, SSE over fetch) · `src/store.ts` (snapshot, event log, live
   stream) · `src/usage.ts` (current-session spend, live deltas) · `src/schedule-store.ts` and
   `src/schedule-types.ts` (schedule inventory) · `src/types.ts`, `src/data.ts` (API shapes and guards) ·
-  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts`, `src/loop-state.ts` (what the viewer chose, per browser).
+  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts`, `src/loop-state.ts` and `src/storage.ts`
+  (browser preferences).
 - **Game rules** (pure, unit-tested): `src/presence.ts` and `src/recency.ts` (packing, sleep, light,
   ordering) · `src/runs.ts` and `src/stack.ts` (a run's working time and the height it gives) ·
   `src/teams.ts` (team nesting) · `src/badges.ts` (badge rules) · `src/attention.ts` and `src/loop.ts`
   (who needs you, and stepping round the loop) · `src/nameplate.ts` (short names) · `src/search.ts` ·
-  `src/inference.ts` (model cast and effort tier) · `src/artifacts.ts` · `src/schedule-rules.ts`
+  `src/inference.ts` (model cast and effort tier) · `src/service.ts` (service markers and aliases) ·
+  `src/hosts.ts` (host capabilities) · `src/artifacts.ts` · `src/schedule-rules.ts`
   (evidence-aware timing) · `src/presence-state.ts` (applies the rules to the stores for the map and
   panels).
 - **Engine:** `src/map.ts` (canvas renderer, camera, input, event effects) · `src/world.ts` (where
   islands, districts and places go) · `src/effects.ts` (bounded effect queues) · `src/framing.ts`
   (Fit's camera) · `src/shapes.ts` (what each place covers, so taps land on what is drawn) ·
-  `src/sprites.ts` (loading and drawing the art in `public/art/`).
+  `src/drawing.ts` (shared drawing primitives) · `src/sprites.ts` (art in `public/art/`).
 - **Presentation:** `src/theme.ts` (themes and palettes) · `src/painters.ts` (what a painted theme
-  draws) · `src/farm.ts`, `src/lab.ts`, `src/cubicles.ts` (the painted themes; the neon city is drawn
-  in `map.ts`) · `src/icons.ts` (badge icons) · `src/format.ts` (colours by meaning, event wording).
-- **Panels:** `src/ui.ts` (top bar, lists, unit menu and card) · `src/loop-bar.ts` · `src/spend.ts` ·
+  draws) · `src/farm.ts`, `src/lab.ts`, `src/cubicles.ts` and their matching stylesheets (the painted
+  themes) · `src/map.ts` (Neon city) · `src/style.css` (base and shared styles) · `src/icons.ts`
+  (badge icons) · `src/format.ts` (colours by meaning, event wording).
+- **Panels:** `src/ui.ts` (top bar, lists, unit menu and card) · `src/dom.ts` (live controls) ·
+  `src/loop-bar.ts` · `src/spend.ts` ·
   `src/schedule-panel.ts` (Upcoming) · `src/artifact-panel.ts` · `src/badge-editor.ts` ·
   `src/legend.ts` · `src/model-character-editor.ts` · `src/tabs.ts` (shared and own tabs for links).
 - `src/main.ts` plugs in the HTTP adapter or the offline demo source (`src/demo.ts`);

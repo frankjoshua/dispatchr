@@ -7,16 +7,18 @@ A gap keeps its number, and leaves this list when rostr closes it: 1 (a display 
 runs and for each channel), 8 (agents outside herdr, such as T3 Code threads), 9 (what a host reports
 of an agent's work) and 10 (the first status of an adopted or restored agent) are closed.
 
-## 2. No way to read the newest events first
+## 2. No way to page backwards through events
 
-- **What:** `GET /v1/events` only pages forward from `since`. To show the last N events (the feed, an
-  agent's recent events), a client has to page the whole visible log from seq 0.
-- **Why:** start-up time and traffic grow with the log (90 days by default) though the UI shows the
-  last few hundred.
+- **What:** `GET /v1/events?order=desc` returns the newest page. `since` still means *after* that
+  sequence number; `next` is the highest sequence scanned. Neither can fetch the preceding page.
+- **Why:** the limit counts events scanned before visibility filtering. The newest page may not fill
+  the event log or contain the status changes needed to reconstruct a long-running agent's work.
 - **Shape wanted:** `GET /v1/events?before=<seq>&limit=N` returning the page that ends just before
   `before` (or the newest page without it), same `EventPage` shape plus `prev` to keep paging back;
   works with `agent=` and `space=`.
-- **Workaround:** dispatchr pages from 0 (1000 per page) at start and keeps the newest 5000 in memory.
+- **Workaround:** dispatchr reads forward from sequence 0 in pages of 1,000, updating run and status
+  times as it goes. It trims the history back to 5,000 when it exceeds 6,000; the event log shows
+  up to 300 entries.
 
 ## 3. No "since when" on an agent's status
 
@@ -53,15 +55,14 @@ of an agent's work) and 10 (the first status of an adopted or restored agent) ar
 
 ## 6. Which session is current is not stated
 
-- **What:** `AgentView.session_id` is null for most agents in practice, while
-  `/v1/usage?by=session` shows the sessions they are spending in. Neither says which session is the
-  agent's current one.
+- **What:** `AgentView.session_id` is the last session reported by the node. It can be null even
+  when `/v1/usage?by=session` has rows for that agent. Those rows do not identify a current session.
 - **Why:** dispatchr shows the current session's spend; a finished session is cleared.
 - **Shape wanted:** the session the node last saw where the agent runs on `AgentView` (e.g.
   `current_session`), or `current: true` on usage rows grouped `by=session`.
 - **Workaround:** the recorded `session_id` when there is one, else the session with the newest usage
-  hour: the last 7 days in one query for all agents, then the whole retention, per agent, for agents
-  idle longer (`src/usage.ts`).
+  hour. dispatchr looks back seven days first. For an agent with only older usage, it uses the sole
+  known session or queries that agent's full hourly history to choose between sessions (`src/usage.ts`).
 
 ## 7. A viewer's settings cannot follow them across devices
 
@@ -96,6 +97,6 @@ of an agent's work) and 10 (the first status of an adopted or restored agent) ar
   every session there ever was, retired agents' too, has to be asked for; a fleet outgrows the page.
 - **Shape wanted:** paging (`limit` with a cursor to continue from), or a way to ask for the current
   sessions, or the live agents, only.
-- **Workaround:** on `too_many_rows`, dispatchr cuts the time range and adds the pieces up, since a row
-  is a sum of hourly buckets (`usage.ts`). It remembers the cuts, so a page load pays for them once,
-  with one refused request.
+- **Workaround:** on `too_many_rows`, dispatchr splits the time range at hour boundaries until the
+  pieces fit, then adds their totals (`src/usage.ts`). It remembers split points for fleet queries
+  by grouping, not for individual agents. A single hour over the limit cannot be split further.

@@ -210,8 +210,8 @@ class Store {
     this.refreshTimer = window.setTimeout(() => this.refresh().catch((err) => this.fail(err)), REFRESH_DEBOUNCE_MS);
   }
 
-  // ponytail: no "latest N" in the API (API-GAPS.md), so the whole visible log is paged from seq 0.
-  // Resumes from lastSeq, so a retry after a failed page records nothing twice.
+  // The newest page alone can miss the start of a run. Replay in sequence, resuming at the
+  // last scanned event even if a whole page was hidden (API-GAPS.md #2).
   private async loadHistory() {
     for (;;) {
       const page = await this.src.events(this.lastSeq);

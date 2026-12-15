@@ -4,10 +4,8 @@ import type { Schedule } from './schedule-types';
 import type { StreamItem } from './store';
 import type { Agent, Me, RNode, RostrEvent, Space, UsageFrame, UsagePage } from './types';
 
-// The rostr API, GET only. With VITE_ROSTR_URL (rostr's tailnet address) the browser calls rostr there
-// and the viewer is whoever Tailscale says they are; without it, same origin, through the dev server's
-// proxy and its token. It implements the store, usage and schedule source contracts; main.ts plugs
-// it into the store, usage, schedules and the panels.
+// GET only. Without VITE_ROSTR_URL, /v1 is on the site's origin: rostr itself in a same-origin
+// deployment, or Vite's token proxy in development.
 
 const BASE = /* @__PURE__ */ (import.meta.env.VITE_ROSTR_URL ?? '').replace(/\/+$/, '');
 

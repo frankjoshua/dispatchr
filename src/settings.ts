@@ -6,13 +6,13 @@ import { obj, strings } from './data';
 import { readJson, saveJson } from './storage';
 
 export interface Settings {
-  /** Pane ids as labels on the map. */
+  /** Show the host's pane or thread label under the name plate. */
   mapDetails: boolean;
   /** Service marker (Anthropic, OpenAI, Google, …) on map name plates and roster rows. */
   showService: boolean;
   /** Agents dim the longer they have been quiet, relative to the others (recency.ts). */
   dimQuiet: boolean;
-  /** Agents quiet for over a week leave the map (map.ts); lists and search still have them. */
+  /** Pack long-quiet agents off the map and units list; search still finds them. */
   packQuiet: boolean;
   /** Idle or done agents quiet for over an hour show only their place, not their character (presence.ts sleeps). */
   hideSleepers: boolean;

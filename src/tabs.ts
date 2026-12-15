@@ -1,6 +1,5 @@
-// Where an agent's links open, so tabs do not pile up: one shared tab per kind of link (every agent's web
-// link, a terminal or a T3 Code thread, takes turns in it), or the agent's own tab once popped out (to drag to another window), used
-// for that agent while it stays open.
+// One shared tab per link kind. An own tab takes precedence for that agent and link kind only;
+// artifacts are further distinguished by URL.
 //
 // Tabs are reused by name, which keeps them related to dispatchr: the opened page could send dispatchr's
 // tab elsewhere (it cannot read it). Links come from the agent's own computer (rostr's [links],

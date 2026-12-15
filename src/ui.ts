@@ -168,7 +168,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   };
 
   const linkTo = (agentId: string, l: LinkLook): AgentLink => ({ agentId, link: l.name, href: l.href });
-  /** An agent's web terminal link, if its computer has one. */
   const webLink = (a: Agent) => linksOf(a).find((l) => l.name === 'web');
 
   /**
@@ -256,7 +255,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const web = double ? webLink(store.agents.get(id) as Agent) : undefined;
     if (web) {
       // Still inside the tap's own event (or just after, with Shift), so the browser lets it open a tab:
-      // the shared terminal tab, or the agent's own with Shift (or when it already has one open).
+      // the shared web tab, or the agent's own with Shift (or when it already has one open).
       closeMenu();
       openAgentLink(linkTo(id, web), at.shift ? 'own' : 'shared', at.shift);
       return;
@@ -278,7 +277,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   // ─── working loop: deliberate jumps reorder the next stop; navigation steps keep the sequence.
 
   const loopEl = $('#loopbar');
-  /** Goes to an agent: its web terminal in the shared tab (or its own tab, if open), and the map flies there. */
+  /** Fly to the agent and open its web link, if any. */
   function goTo(id: string, move: LoopMove) {
     const a = store.agents.get(id);
     if (!a) return;
@@ -405,8 +404,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   // ─── units list: the agents on the map (not packed away), each space and team as recent as its most
   // recent member and most recent first (presence.ts), dimmed like the map. Sections fold (▾/▸), and each
   // folds its quiet agents (at the map's dimmest) under "N quiet" by default (settings.ts sections). A
-  // space or team name frames it on the map; an agent is selected and flown to (no menu) and a double tap
-  // opens its terminal.
+  // space or team name frames it on the map.
 
   let rowTap: { id: string; at: number; timer: number } | null = null;
   let rosterDirty = false;
@@ -553,8 +551,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     requestAnimationFrame(() => requestAnimationFrame(() => map.focusSpace(node, space, lead || undefined)));
   }
 
-  // A tap on an agent selects it at once and, after a double-tap's length, flies there; two taps open its
-  // terminal, as on the map (Shift: its own tab).
+  // Select immediately, but wait to fly: a second tap opens the web link instead (Shift: own tab).
   roster.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.closest('[data-artifacts], [data-schedules]')) { cancelRowTap(); return; }
@@ -888,8 +885,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   }).catch(() => { who.textContent = 'rostr did not say who you are'; });
   store.onOpen(loadWho);
 
-  // ─── filter (funnel): spaces and tags to focus on; whatever does not pass acts as if it did not
-  // exist (store.ts). Opens under its button like the settings; changes apply at once and are remembered.
+  // ─── filter: spaces, services and tags apply immediately and are remembered per browser.
 
   const filterBtn = $('#filter-btn'), filterMenu = $('#filter-menu'), filterCount = $('#filter-count'), filterbar = $('#filterbar');
   let feedStale = false;
@@ -957,8 +953,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') openFilter(false); });
 
-  // Search opens the web terminal by default. Select only flies to the agent; packed-away agents are
-  // brought back onto the map by either action.
+  // Search opens the web link by default. Select only flies there. Both reveal packed agents.
 
   const searchBtn = $('#search-btn'), searchMenu = $('#search-menu'), searchResults = $('#search-results');
   const searchQ = $<HTMLInputElement>('#search-q');

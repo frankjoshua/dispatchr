@@ -17,8 +17,6 @@ const models = {
   opus: 'claude-opus-5', sonnet: 'claude-sonnet-5', sol: 'gpt-6.1-sol', gpt: 'gpt-6.1-codex',
 };
 
-// The original README screenshot cast. Adapted from dispatchr-shots.js, which intercepted fetch in
-// Playwright. Keep the cast and its reporting lines, but don't publish the old fake outbound links.
 // Name, space, computer, kind, status, minutes since it changed, lead, model, effort, tokens.
 const cast: readonly (readonly [
   string, number, number, string, WorkState, number, string | null, keyof typeof models, string,

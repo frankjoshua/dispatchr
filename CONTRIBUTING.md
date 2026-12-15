@@ -9,8 +9,9 @@ follow [Run it](README.md#run-it).
 
 For development, watch a rostr you can afford to break rather than a real one: start a server of your
 own as rostr's README describes and point the dev server at it with `ROSTR_URL` and `ROSTR_TOKEN`.
-rostr's test harness (`test/harness/run` in a rostr checkout) runs made-up computers and agents, but
-in containers without a network: a browser cannot reach it, so use it to see what the API answers.
+rostr's test harness runs made-up computers and agents in containers without a network. For T3 Code,
+run `test/harness/run t3` in a rostr checkout. A browser cannot reach the harness directly; capture
+the API responses and serve them locally for browser checks.
 
 Before opening a pull request:
 

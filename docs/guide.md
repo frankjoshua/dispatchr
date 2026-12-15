@@ -25,11 +25,11 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   **pane** that rostr starts and names, or T3 Code, where each agent is a **thread**. One computer is one
   host, so a machine running both is two computers on the map. An agent in T3 Code is named by its
   thread's title (two may share a name), leaves the map when its thread is settled, archived or deleted,
-  and comes back as the same agent when the thread does. rostr gives each agent a one-line label for
-  where it runs (`w3:p1 · reviewer`, a thread's title); dispatchr shows that label and never reads
-  anything else about the host. A host dispatchr has no words for is shown by its id. Hosts differ in
-  what they report of an agent's work, and rostr says which: herdr its spend, model and effort, T3 Code
-  its model only. What a host never reports is said to be not reported, never shown as zero or unset.
+  and comes back as the same agent when a settled or archived thread reopens. dispatchr reads the
+  location label (`w3:p1 · reviewer`, a thread's title) and host capabilities from rostr, not from
+  the host itself. Unknown hosts show their id. T3 Code reports the model but not spend or effort.
+  In herdr, rostr can read all three for programs with a session reader (omp, Claude and Codex).
+  An unsupported reading is unknown, not zero or unset.
 - **Legend (beside Fit on the map).** Opens a visual key for the current theme: character identities,
   desk-side and walking effort postures, effort-block levels, activity/status icons, helpers, asleep
   and packed-away agents, and the other map marks. It uses the same art and model/effort definitions as
@@ -40,8 +40,8 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   Opus orange, Sonnet purple, Sol blue, Neon/Gemini electric teal with magenta trim, Terra/fast
   models (Haiku, Flash, mini, nano) coral, and GPT/Codex green. New reported models that do not
   match a preset automatically get a stable character by capability tier (flagship/compact cues) or
-  version-stripped model family, so newly released models stay distinct. Only agents with no
-  reported model keep their runtime's character.
+  version-stripped model family. Different models can share a character. Without a reported
+  model, the agent uses its runtime's character.
   In **Settings → Model characters…**, preview all eight graphics, choose a reported model ID to add
   an exact rule, or enter a pattern with `*`. Choose its character and **Save and apply**: the map and
   open unit card update together, in every theme. Rules ignore case; without `/` they match the final
@@ -128,7 +128,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   Links open without piling up tabs. Each link has two buttons: **Open** uses the one **shared tab** for
   its kind (open another agent's web link and the same tab switches to it), and **New tab** gives
   the agent its **own tab** in the same window, to keep or drag elsewhere (the button then reads "Its
-  tab"). While an agent's own tab is open, all its links go there; close it and they go back to the
+  tab"). **Open** then reuses that tab for that agent and link kind only. Close it to return to the
   shared tab. A click on the link itself is Open; **Shift + double-tap** on the map is New tab; Ctrl/Cmd-
   or middle-click is still the browser's own new tab. Reusing a tab keeps it
   related to dispatchr, so the page it shows could send dispatchr's tab elsewhere (it cannot read it);
@@ -164,7 +164,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
 - **Working loop (`.` Next, `,` Previous, `>` Fast forward).** Navigation has no agent limit and no
   visit-history requirement. In **Settings → Navigation: only agents needing attention** (on by
   default), the bar lists done, blocked and ruled-alarm agents. Turn it off to navigate all agents
-  allowed by the current space/tag filters. Unvisited, long-quiet and packed-away agents are included;
+  allowed by the space, service and tag filters. Unvisited, long-quiet and packed-away agents are included;
   choosing a packed-away agent brings its place back. If none need attention, the bar says so.
 
   A direct jump from anywhere in dispatchr inserts the target immediately after the current agent,
@@ -190,12 +190,12 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   per browser (API-GAPS.md #7); agents that no longer exist leave the order.
 - **Spend** lives in the panels, not the skyline. Advisor, subagent and helper usage count toward the
   agent that ran them. The current session is the one rostr recorded for the agent, else the session
-  with the newest usage. Each live `usage` frame sends embers into the agent's roof and ticks the
-  counter in the top bar (total, plus the last five minutes). The
-  unit card splits it by role (with advisor and subagent names) and by model, with the last 24 hours
-  per hour; the **Spend** view lists every agent by role and every model. Costs rostr could not price
-  read “≥”. An agent whose host reports no spend (T3 Code) is in the list without a figure and outside
-  the totals, which the Spend view says; its card reads “T3 Code does not report spend”.
+  with the newest usage hour. Live usage ticks the top-bar counter (total and last five minutes).
+  The unit card splits the session by role and model and charts the last 24 hours. **Spend** lists
+  agents by role and totals by model. **By Service** groups each agent's session under its current
+  service marker, not a history of providers or a quota balance. Agents without a marker have no
+  service group. “≥” means some usage could not be priced. Hosts without usage reporting, such as
+  T3 Code, show no spend figure; the card explains why.
 - **Height** is how long the agent's current run has been working (rostr's `status_changed`): its
   building, crop or stack grows while it works, quickly at first and on a log scale to full height
   after an hour, holds while it is blocked (the run goes on if it resumes), and drops back to a stub
@@ -212,9 +212,10 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   falling on quiet towers; the farm's bright grass would hide that, so there the whole farm sits in
   shade, quiet plots go darker than the ground and the most recent stand in a pool of sunlight.
   Blocked, selected and hovered agents stay lit.
-- **Packed away.** Agents quiet for over a week leave the map (the computer and space labels count
-  them: “· 14 packed away”), unless blocked; the lists, counts and search still have them, and finding
-  or picking one brings it back for the visit.
+- **Packed away.** After the log loads, agents with no known activity or none for over a week leave
+  the map and units list. Working, blocked, selected and alarmed agents stay. Computer and space
+  labels count packed agents; search, Spend and navigation still include them. Picking one brings
+  it back for the visit.
 - **Asleep.** An idle or done agent quiet for over an hour shows only its place: its character, with
   its status and helpers, has gone home, so the characters on the map are the ones up and about. A
   name, if it has one showing, stays on the empty spot. Selecting, hovering or finding it does not wake
@@ -276,7 +277,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   active. Counts include paused associations, never imply agent activity, and a schedule may target
   multiple agents or none. Target buttons select live
   agents and centre them on the map without opening their menu. Space filters apply to the schedule's owning space;
-  agent tags do not hide independent schedules. `schedule_created`/`schedule_changed`, reconnects and a
+  service and tag filters do not hide schedules. `schedule_created`/`schedule_changed`, reconnects and a
   slow poll refresh records. Access denial, older APIs and failed loads remain distinct from an empty
   inventory. dispatchr does not discover, configure or execute schedules; empty means none registered
   for this viewer, not that the computer has no timers or cron jobs.

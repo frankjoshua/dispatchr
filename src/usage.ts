@@ -148,7 +148,7 @@ class Usage {
         this.rows({ from: new Date(Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS).toISOString(), by: 'agent,role,name' }),
       ]);
       if (!recent || !totals) {
-        this.state = 'unavailable'; // a rostr without usage: recency rests on status changes alone
+        this.state = 'unavailable'; // recency still has last_active_at and status changes
         this.changed();
         return;
       }
@@ -219,7 +219,7 @@ class Usage {
    */
   private async rows(q: UsageQuery): Promise<UsageRow[] | null> {
     const start = Date.parse(q.from);
-    // One agent's usage is never cut twice, so its cuts are not kept: nothing here outlives an agent.
+    // Only fleet queries reuse cuts: keeping a cache per agent would retain departed agents.
     const cuts = (q.agent ? undefined : this.cuts.get(q.by))?.filter((cut) => cut > start) ?? [];
     const edges = [start, ...cuts];
     const pieces = await Promise.all(edges.map((from, i) => this.piece(q, from, edges[i + 1], cuts)));
