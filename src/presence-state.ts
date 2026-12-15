@@ -7,33 +7,37 @@ import type { Agent } from './types';
 import { currentScheduleCounts } from './schedule-store';
 
 class Presence {
-  /** Packed away: off the map and out of the units list. */
-  packed = new Set<string>();
+  readonly packed = new Set<string>();
+  private readonly packedCounts = new Map<string, number>();
   /** Packed agents looked for (search, a pick): back until reload. */
   readonly revealed = new Set<string>();
-  /** agent id → brightness (recency.ts) among the agents not packed away. */
   lit = new Map<string, number>();
-  /** The NAMED most recently active agents not packed away. */
   named = new Set<string>();
-  /** agent id → its badges (badges.ts agentBadges) among the agents not packed away: the map's, the units list's and the loop bar's. */
   badges = new Map<string, Badge[]>();
   private listeners = new Set<() => void>();
 
-  /** Called when brightness or names move (the panels redraw). */
   onChange(fn: () => void) { this.listeners.add(fn); }
 
-  /** Who is packed away now; `keep`: an agent being looked at stays. Only once the log is read. */
   repack(keep: string | null) {
-    const out = new Set<string>();
+    this.packed.clear();
+    this.packedCounts.clear();
     if (settings.packQuiet && store.historyRead) {
       const now = Date.now();
       const scheduleCounts = currentScheduleCounts();
       for (const a of store.agents.values()) {
         const alarmed = carriesAlarm(a, badgeSettings, scheduleCounts.get(a.id) ?? 0);
-        if (packs(a, store.lastActive, now, a.id === keep || this.revealed.has(a.id), alarmed)) out.add(a.id);
+        if (!packs(a, store.lastActive, now, a.id === keep || this.revealed.has(a.id), alarmed)) continue;
+        this.packed.add(a.id);
+        for (const key of [a.node_id, `${a.node_id}/${a.space_id}`]) {
+          this.packedCounts.set(key, (this.packedCounts.get(key) ?? 0) + 1);
+        }
       }
     }
-    this.packed = out;
+  }
+
+  packedLabel(nodeId: string, spaceId?: string) {
+    const n = this.packedCounts.get(spaceId ? `${nodeId}/${spaceId}` : nodeId);
+    return n ? ` · ${n} packed away` : '';
   }
 
   /** Brightness, names and badges among the agents not packed away; tells listeners when brightness or names moved. */
@@ -50,7 +54,6 @@ class Presence {
     if (moved) for (const fn of this.listeners) fn();
   }
 
-  /** When an agent was last active (ms), for ordering; null if never seen. */
   at = (a: Agent): number | null => activeAt(a, store.lastActive, Date.now());
 }
 

@@ -1,5 +1,6 @@
 import { obj, str } from './data';
-import { DEAD, GHOST, channelColor, kindOf, nodeStateOf, rgba, statusOf, type Kind } from './format';
+import { DEAD, GHOST, channelColor, isUp, kindOf, nodeStateOf, rgba, statusOf, type Kind } from './format';
+import { node } from './dom';
 import { runsIn } from './hosts';
 import { painterFor, type Paint } from './painters';
 import { pal, theme } from './theme';
@@ -22,10 +23,6 @@ import { STACK_K, STACK_MIN, stackHeight } from './stack';
 import { CHARACTERS, characterIdFor } from './inference';
 import { serviceOf, type ServiceLook } from './service';
 
-// The isometric map on a 2D canvas, in the look of design/play: islands for computers, districts for
-// spaces, a building and a unit per agent. Everything that moves either shows a status rostr reported or
-// replays an event that just arrived: nothing is invented.
-
 const TW = 64;
 const TH = 32;
 const MONO = '"IBM Plex Mono", ui-monospace, monospace';
@@ -37,8 +34,6 @@ const GOLD = '#ffd36e';
 const RED = '#ff4d6a';
 const GREEN = '#4dff9a';
 const BUZZ = '#4dffd2';
-// Name plates: an agent's name on a dark pill under its character: the name's core on one line
-// (nameplate.ts), the selected agent's whole name wrapped. Small up to zoom 0.9, large from there.
 const NAME_FONTS = [`600 10px ${MONO}`, `600 11px ${MONO}`];
 const NAME_LINE = [13, 14];
 const NAME_MAX = 120, NAME_PAD_X = 7, NAME_PAD_Y = 3;
@@ -49,11 +44,6 @@ const MIN_ZOOM = 0.2, MAX_ZOOM = 2.6;
 
 const iso = (x: number, y: number, z = 0): P => ({ x: ((x - y) * TW) / 2, y: ((x + y) * TH) / 2 - z });
 
-interface UnitFx {
-  warp: number; warpC: string; flash: number; flashC: string; wave: number; roof: number; roofC: string;
-  /** Walking between the building and the base: distance along the route, the leg, time spent waiting, position, facing. */
-  dist: number; phase: 'home' | 'out' | 'base' | 'back'; timer: number; wx: number; wy: number; flip: boolean;
-}
 interface Ember { agent: string; r: number; t: number }
 /** Travels from the computer's core, or from the `from` agent, to `agent`. */
 interface Beam { island: string; agent: string; from?: string; c: string; t: number }
@@ -62,13 +52,10 @@ interface Float { agent: string; text: string; c: string; t: number }
 interface Boot { island: string; c: string; t: number }
 
 export interface MapView {
-  /** Rebuilds the scene from the store (and the viewport's shape). */
   refresh(): void;
-  /** The agent picked anywhere (map, lists, search, log): ringed, lit, named in full; null for none. */
   select(id: string | null): void;
   /** Flies to an agent, putting it back on the map first if it was packed away. */
   focus(id: string): void;
-  /** Frames a space on a computer, or a team in it by its lead's id. */
   focusSpace(nodeId: string, spaceId: string, leadId?: string): void;
   fit(): void;
   /** Screen px along the bottom kept clear by an overlay (the loop bar, a card over the map): Fit and flights frame above it. */
@@ -76,24 +63,19 @@ export interface MapView {
   /** Whether another view lies over the whole map (a phone tab): it then stops drawing, but keeps its light and effects current. */
   setCovered(covered: boolean): void;
   event(e: RostrEvent): void;
-  /** A live usage delta for one agent. */
   usage(agentId: string, cost: number, tokens: number): void;
 }
 
 export interface MapTap { x: number; y: number; t: number; shift: boolean; action?: BadgeAction }
 
-const ALIVE = new Set(['working', 'idle', 'blocked', 'done', 'unknown']);
 /** The neon robot as drawn, in world px: feet to head, and across its arms. */
 const UNIT_H = 50, UNIT_W = 40;
 const ROBOT_ART = Object.fromEntries(CHARACTERS.map(({ id }) => [id, `n_robot_${id}`]));
-/** The most of each effect kept queued (effects.ts). */
 const EFFECTS_MAX = 256;
 // The phone layout of style.css (tabs, unit card as a bottom sheet); keep the two queries the same.
 const PHONE = matchMedia('(max-width: 820px), (max-height: 500px)');
 
-/** `onTap`: a tap or click on the map, with the unit under it (or null), where it landed on screen,
- * when it happened (the event's timeStamp, so a busy page cannot stretch a double tap) and whether Shift
- * was held. */
+/** Tap times come from the pointer event so a busy page cannot stretch a double tap. */
 export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapTap) => void): MapView {
   const cv = document.createElement('canvas');
   cv.className = 'world';
@@ -105,13 +87,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   const maybeCtx = cv.getContext('2d');
   if (!maybeCtx) throw new Error('canvas 2d unavailable');
   const ctx = maybeCtx;
-  // What a painted theme's painter borrows (painters.ts); the helpers below are hoisted function declarations.
   const paint: Paint = { ctx, t: () => T, iso, poly, box, grad: vgrad, ground: groundPattern };
   preload(['n_core', 'n_tree', 'n_lamp', 'n_drone', 'n_floor', 'n_wall', ...Object.values(ROBOT_ART)]);
   preload(art()?.sprites ?? []);
   theme.onChange(() => preload(art()?.sprites ?? []));
 
-  /** Scenery: the painted theme's props, or holo-trees and street lamps in the city. */
   function drawDecor(d: Decor) {
     const a = art();
     if (a) { a.decor(paint, d); return; }
@@ -126,24 +106,21 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     const img = sprite('n_lamp');
     if (!img) return;
     stand(ctx, img, q.x, q.y + 2, 54);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    glow(q.x + 6, q.y - 50, 26, CYAN, 0.35 + 0.08 * Math.sin(T * 3 + d.r * 20));
-    ctx.restore();
+    additiveGlow(q.x + 6, q.y - 50, 26, CYAN, 0.35 + 0.08 * Math.sin(T * 3 + d.r * 20));
   }
 
-  /** The extent of everything on the map, in world px (for things that roam: drones, birds). */
-  function worldBounds() {
+  function projectedBounds(rects: Rect[]) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const r of world.islands.flatMap((i) => i.slabs)) {
-      for (const p of [iso(r.x0, r.y0), iso(r.x1, r.y0), iso(r.x1, r.y1), iso(r.x0, r.y1)]) {
-        x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
-      }
+    // Isometric extrema: left/right are opposite corners, as are back/front.
+    for (const r of rects) {
+      x0 = Math.min(x0, iso(r.x0, r.y1).x);
+      x1 = Math.max(x1, iso(r.x1, r.y0).x);
+      y0 = Math.min(y0, iso(r.x0, r.y0).y);
+      y1 = Math.max(y1, iso(r.x1, r.y1).y);
     }
-    return { x0, y0: y0 - 160, x1, y1 };
+    return { x0, x1, y0, y1 };
   }
 
-  /** Drones patrolling over the city, each on its own looping figure, lights blinking, shadows below. */
   function drawDrones() {
     const img = sprite('n_drone');
     if (!img || !world.islands.length) return;
@@ -157,14 +134,10 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ctx.fillStyle = 'rgba(0,0,0,.28)';
       ctx.beginPath(); ctx.ellipse(x, ground, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
       stand(ctx, img, x, y, 20, { flip: vx < 0, rot: vx * 0.08 });
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      glow(x, y - 8, 16, Math.sin(T * 6 + k) > 0 ? '#ff4d6a' : CYAN, 0.5);
-      ctx.restore();
+      additiveGlow(x, y - 8, 16, Math.sin(T * 6 + k) > 0 ? '#ff4d6a' : CYAN, 0.5);
     }
   }
 
-  /** Little cars circling each city block: a white headlight and a red tail light. */
   function drawTraffic() {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -195,46 +168,45 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   let hover: string | null = null;
   let userMoved = false;
 
-  /**
-   * The agent the camera was last flown to: held in frame as the scene reshapes (more of rostr arriving,
-   * a neighbour packed away) and as overlays come and go, until the viewer moves the camera or picks
-   * another agent.
-   */
+  // A flight survives layout and inset changes until the viewer moves or selects another agent.
   let flight: string | null = null;
   let W = 1;
   let H = 1;
   let DPR = 1;
   let T = 0;
   const cam = { x: 0, y: 0, z: 0.8, tx: 0, ty: 0, tz: 0.8 };
+  interface UnitFx {
+    height: number;
+    plates?: Plate[];
+    badges?: BadgeLayout;
+    warp: number; warpC: string; flash: number; flashC: string; wave: number; roof: number; roofC: string;
+    dist: number; phase: 'home' | 'out' | 'base' | 'back'; timer: number; wx: number; wy: number; flip: boolean;
+  }
   const fx = new Map<string, UnitFx>();
   const beams = new Effects<Beam>(EFFECTS_MAX);
   const rings = new Effects<Ring>(EFFECTS_MAX);
   const floats = new Effects<Float>(EFFECTS_MAX);
   const boots = new Effects<Boot>(EFFECTS_MAX);
   const embers = new Effects<Ember>(EFFECTS_MAX);
-  // What only a rebuild changes, worked out in refresh() for the frame to read: the world's extent,
-  // each base (world px) and place (tiles) for a painter's sky, and the counts on the labels.
+  // Rebuilt on layout changes, not on each frame.
   let bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   let cores: P[] = [];
   let places: P[] = [];
-  interface Tally { agents?: number; working?: number; packed?: number }
-  const tallies = new Map<Island | District | TeamBlock, Tally>();
-  /** agent id → its place's current (eased) height: the Stack. */
-  const heights = new Map<string, number>();
+  const tallies = new Map<Island | District | TeamBlock, string>();
   const heartbeat = new Map<string, { seen: string | null; blink: number }>();
   const stars = Array.from({ length: 180 }, () => ({ x: Math.random(), y: Math.random(), r: Math.random() * 1.2 + 0.3, p: Math.random() * 6 }));
 
   const unitFx = (id: string): UnitFx => {
     let f = fx.get(id);
     if (!f) {
-      f = { warp: 0, warpC: GREEN, flash: 0, flashC: GOLD, wave: 0, roof: 0, roofC: pal().map.money, dist: 0, phase: 'home', timer: -((Number.parseInt(id.slice(-4), 16) % 40) / 10), wx: NaN, wy: NaN, flip: false };
+      f = { height: STACK_MIN, warp: 0, warpC: GREEN, flash: 0, flashC: GOLD, wave: 0, roof: 0, roofC: pal().map.money, dist: 0, phase: 'home', timer: -((Number.parseInt(id.slice(-4), 16) % 40) / 10), wx: NaN, wy: NaN, flip: false };
       fx.set(id, f);
     }
     return f;
   };
 
   const targetHeight = (s: Slot, now: number) => stackHeight(s.agent.status, store.runs.get(s.agent.id), store.statusSince.get(s.agent.id), now);
-  const heightOf = (s: Slot) => heights.get(s.agent.id) ?? STACK_MIN;
+  const heightOf = (s: Slot) => unitFx(s.agent.id).height;
 
   // ─── camera
 
@@ -244,16 +216,10 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   let floorZ = MIN_ZOOM;
   const clampZ = (z: number) => Math.max(floorZ, Math.min(MAX_ZOOM, z));
 
-  /** Screen px along the bottom of the map under an overlay (setInset). */
   let inset = 0;
-  /** Another view lies over the whole map (setCovered). */
   let covered = false;
 
-  /**
-   * Fit: as close as the agents (places, units, names, badges) and the computers' bases allow; bare
-   * ground may crop. Below NAMES_ZOOM only busy, blocked and recent agents carry names and badges are
-   * markers, so a far view leaves out what is not drawn there.
-   */
+  // Fit the far view first: zooming out hides most names and shrinks badges to markers.
   function fit() {
     userMoved = false;
     flight = null;
@@ -265,7 +231,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     cam.tx = view.x; cam.ty = view.y + inset / (2 * view.z); cam.tz = view.z;
   }
 
-  /** What Fit keeps on screen as drawn at zoom `z`; from NAMES_ZOOM every name and every ruled badge as a pill (an upper bound). */
   function fitExtents(z: number): Extent[] {
     const close = z >= NAMES_ZOOM;
     const out: Extent[] = [];
@@ -297,37 +262,21 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return out;
   }
 
-  /**
-   * Points the camera at ground rectangles (world tiles), zoomed to fit them above the overlays along
-   * the bottom (setInset), with room above for towers (the tallest a run grows, plus roof, flag and
-   * crystal) and `below` px under them for labels.
-   */
-  function frameRects(rects: Rect[], below: number) {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const r of rects) {
-      for (const p of [iso(r.x0, r.y0), iso(r.x1, r.y0), iso(r.x1, r.y1), iso(r.x0, r.y1)]) {
-        x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
-      }
-    }
-    y0 -= 90 + STACK_MIN + STACK_K;
-    y1 += below;
-    const pad = W < 600 ? 12 : 40, h = H - inset;
-    cam.tz = clampZ(Math.min((W - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0), 1.25));
-    cam.tx = (x0 + x1) / 2;
-    cam.ty = (y0 + y1) / 2 + inset / (2 * cam.tz);
-  }
-
   function focusSpace(nodeId: string, spaceId: string, leadId?: string) {
     const d = world.islands.find((i) => i.id === nodeId)?.districts.find((x) => x.id === spaceId);
     if (!d) return;
     const team = leadId ? d.teams.find((t) => t.manager.agent.id === leadId) : undefined;
-    frameRects([team ?? d], 24);
+    const { x0, x1, y0, y1 } = projectedBounds([team ?? d]);
+    const top = y0 - (90 + STACK_MIN + STACK_K), bottom = y1 + 24; // roof and label clearance
+    const pad = W < 600 ? 12 : 40, h = H - inset;
+    cam.tz = clampZ(Math.min((W - pad * 2) / (x1 - x0), (h - pad * 2) / (bottom - top), 1.25));
+    cam.tx = (x0 + x1) / 2;
+    cam.ty = (top + bottom) / 2 + inset / (2 * cam.tz);
     userMoved = true;
     flight = null;
   }
 
   function focus(id: string) {
-    // Packed away: back on the map for this visit, since it is being looked for.
     if (presence.packed.has(id)) { presence.revealed.add(id); refresh(); }
     if (!world.slots.has(id)) return;
     flight = id;
@@ -336,10 +285,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     userMoved = true;
   }
 
-  /**
-   * Points the camera at the flight's agent, centred in what the overlays along the bottom leave (setInset):
-   * at its own spot, not where it is walking, which after a reshape is still in the old layout.
-   */
+  // Aim at home, not the walker: after a reshape the walker may still be in the previous layout.
   function aim() {
     const s = flight ? world.slots.get(flight) : undefined;
     if (!s) return;
@@ -436,17 +382,18 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     zoomAt(p.x, p.y, cam.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
   }, { passive: false });
 
-  /** The agent under a screen point: units first, then places by what they cover (shapes.ts); front to back. */
-  function pick(sx: number, sy: number, slop = 0): string | null {
+  // Both depth orders are fixed until the next world rebuild, even while units walk.
+  let byUnit: Slot[] | undefined, byPlace: Slot[] | undefined;
+  function pick(sx: number, sy: number, slop: number): string | null {
     const z = cam.z, painter = art(), unitH = painter?.unitH ?? UNIT_H, unitHalfW = (painter?.unitW ?? UNIT_W) / 2;
-    const byUnit = [...world.slots.values()].sort((a, b) => b.ux + b.uy - (a.ux + a.uy));
+    byUnit ??= [...world.slots.values()].sort((a, b) => b.ux + b.uy - (a.ux + a.uy));
     for (const s of byUnit) {
       if (asleep(s)) continue; // no character drawn, so none to press
       const p = w2s(unitIso(s));
       if (Math.abs(sx - p.x) < unitHalfW * z + slop && sy > p.y - unitH * z - slop && sy < p.y + 8 * z + slop) return s.agent.id;
     }
     const at = s2w(sx, sy), reach = slop / z;
-    const byPlace = [...world.slots.values()].sort((a, b) => b.gx + b.gy - (a.gx + a.gy));
+    byPlace ??= [...world.slots.values()].sort((a, b) => b.gx + b.gy - (a.gx + a.gy));
     for (const s of byPlace) {
       const shape = painter ? painter.placeShape(iso, s, heightOf(s)) : towerShape(s, heightOf(s));
       if (shape.some((outline) => hits(outline, at, reach))) return s.agent.id;
@@ -454,20 +401,12 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return null;
   }
 
-  /** What a press lands on, top-most first as drawn: a name plate, a badge (and its action), a unit, a place. */
-  function under(x: number, y: number, slop: number): { id: string | null; action?: BadgeAction } {
-    const plate = plateAt(x, y, slop / 2);
-    if (plate) return { id: plate };
-    const badge = badgeHit(x, y, slop);
-    return badge ? { id: badge.agentId, action: badge.action } : { id: pick(x, y, slop) };
-  }
-
   /** The neon tower: its walls up to `h`, and the roof house on top. */
   const towerShape = (s: Slot, h: number): P[][] => [boxOutline(iso, s.gx, s.gy, 2, 2, h), boxOutline(iso, s.gx + 0.45, s.gy + 0.45, 1.1, 1.1, 8, h)];
 
   // ─── primitives
 
-  function poly(pts: P[], fill: string | CanvasGradient | CanvasPattern) {
+  function poly(pts: readonly P[], fill: string | CanvasGradient | CanvasPattern) {
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -496,8 +435,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.stroke();
   }
   function ellipse(x: number, y: number, rx: number, ry: number) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); }
-  /** A neon line's glow without shadowBlur, which phones redraw on the CPU every frame (the map ran at
-   * 1 fps there): the path built so far, stroked wide and faint, then crisp. */
+  // Two strokes approximate glow without the per-frame CPU cost of shadowBlur on phones.
   function glowStroke(c: string, a: number, w: number, spread: number) {
     ctx.lineWidth = w + spread; ctx.strokeStyle = rgba(c, a * 0.22); ctx.stroke();
     ctx.lineWidth = w; ctx.strokeStyle = rgba(c, a); ctx.stroke();
@@ -509,16 +447,19 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
+  function additiveGlow(x: number, y: number, r: number, c: string, alpha: number) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    glow(x, y, r, c, alpha);
+    ctx.restore();
+  }
   function crystal(x: number, y: number, r: number, c: string) {
     const s = Math.sin(T * 1.8) * r * 0.55;
     const top = { x, y: y - r * 1.7 }, bot = { x, y: y + r * 1.3 }, L = { x: x - r, y }, R = { x: x + r, y }, M = { x: x + s, y: y + r * 0.25 };
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    glow(x, y, r * 4, c, 0.45);
-    ctx.restore();
+    additiveGlow(x, y, r * 4, c, 0.45);
     for (const [f, o] of [[[top, L, M], 'rgba(255,255,255,.45)'], [[top, M, R], 'rgba(255,255,255,.12)'], [[bot, L, M], 'rgba(0,0,0,.15)'], [[bot, M, R], 'rgba(0,0,0,.45)']] as const) {
-      poly([...f], c);
-      poly([...f], o);
+      poly(f, c);
+      poly(f, o);
     }
   }
 
@@ -531,7 +472,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return { c: '#7a8699', fl: 0.35 };
   }
 
-  /** Column layout: walkways between a computer's stacked slabs (the painted theme's, or a light bridge). */
   function drawBridges(i: Island) {
     const painted = art();
     for (const [a, b] of i.bridges) {
@@ -564,19 +504,14 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     drawBridges(i);
 
     for (const d of i.districts) {
-      const a = iso(d.x0, d.y0), b = iso(d.x1, d.y0), cc = iso(d.x1, d.y1), dd = iso(d.x0, d.y1);
-      poly([a, b, cc, dd], rgba(d.color, 0.05));
+      poly([iso(d.x0, d.y0), iso(d.x1, d.y0), iso(d.x1, d.y1), iso(d.x0, d.y1)], rgba(d.color, 0.05));
       ctx.save();
       ctx.strokeStyle = rgba(d.color, 0.32);
       ctx.setLineDash([5, 6]);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(cc.x, cc.y); ctx.lineTo(dd.x, dd.y); ctx.closePath();
+      // poly leaves the fill path current for the border.
       ctx.stroke();
       ctx.restore();
-      // The district's banner strip along its back edge.
       poly([iso(d.x0 + 0.3, d.y0 + 0.3), iso(d.x1 - 0.3, d.y0 + 0.3), iso(d.x1 - 0.3, d.y0 + 0.75), iso(d.x0 + 0.3, d.y0 + 0.75)], rgba(d.color, 0.28));
-      // Teams: a pad with a solid edge kept visible when zoomed out (brighter around the selected
-      // agent's teams) and a name strip in the manager's colour.
       const px = 1 / Math.min(1, cam.z);
       for (const t of d.teams) {
         const on = t.slots.some((s) => s.agent.id === selected);
@@ -585,25 +520,19 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         ctx.save();
         ctx.strokeStyle = rgba(d.color, on ? 0.95 : 0.6);
         ctx.lineWidth = (on ? 2.2 : 1.4) * px;
-        ctx.beginPath();
-        corners.forEach((q, k) => (k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-        ctx.closePath();
         ctx.stroke();
         ctx.restore();
         poly([iso(t.x0 + 0.25, t.y0 + 0.25), iso(t.x1 - 0.25, t.y0 + 0.25), iso(t.x1 - 0.25, t.y0 + 0.65), iso(t.x0 + 0.25, t.y0 + 0.65)], rgba(kindOf(t.manager.agent.kind).c, 0.45));
       }
     }
-    drawCore(i);
+    drawCore(i, c);
   }
 
   function drawSlab(r: Rect, c: string, fl: number) {
     const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
     const dn = (p: P) => ({ x: p.x, y: p.y + SLAB });
     const center = iso((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    glow(center.x, center.y + 60, (r.x1 - r.x0 + r.y1 - r.y0) * 24, c, 0.09 * fl);
-    ctx.restore();
+    additiveGlow(center.x, center.y + 60, (r.x1 - r.x0 + r.y1 - r.y0) * 24, c, 0.09 * fl);
     poly([D, C, dn(C), dn(D)], vgrad(D.y, C.y + SLAB, '#14253d', '#03060c'));
     poly([C, B, dn(B), dn(C)], vgrad(B.y, C.y + SLAB, '#0c1828', '#020408'));
     ctx.save();
@@ -628,8 +557,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.restore();
   }
 
-  function drawCore(i: Island) {
-    const { c } = islandColor(i);
+  function drawCore(i: Island, c: string) {
     const { x, y } = i.core;
     const hb = heartbeat.get(i.id)?.blink ?? 0;
     const g = iso(x, y, 12);
@@ -645,11 +573,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (img) {
       const base = iso(x, y);
       stand(ctx, img, base.x, base.y + 10, 112);
-      // The crystal flares on every heartbeat.
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      glow(base.x, base.y - 88, 34 + hb * 18, c, 0.18 + 0.5 * hb);
-      ctx.restore();
+      additiveGlow(base.x, base.y - 88, 34 + hb * 18, c, 0.18 + 0.5 * hb);
       return;
     }
     const top = iso(x, y, 50 + Math.sin(T * 2 + x) * 4);
@@ -665,17 +589,12 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return pat;
   }
 
-  /**
-   * A front-on texture on a vertical face whose top-left corner is `o` and whose width runs along
-   * (ux, uy). Every face shares the one pattern (sprites.ts keeps one per name): place it right
-   * before each fill.
-   */
+  /** The wall pattern is shared: position it immediately before each fill. */
   function wallAt(pat: CanvasPattern, o: P, ux: number, uy: number): CanvasPattern {
     pat.setTransform(new DOMMatrix([ux / 256, uy / 256, 0, 0.25, o.x, o.y]));
     return pat;
   }
 
-  /** A computer (re)connecting or going quiet: rings spread from its core. */
   function drawBoots(i: Island) {
     const g = iso(i.core.x, i.core.y, 12);
     ctx.save();
@@ -725,18 +644,14 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   function drawBuilding(s: Slot) {
     const { gx, gy } = s;
     const h = heightOf(s);
-    const st = s.agent.status, alive = ALIVE.has(st);
+    const st = s.agent.status, alive = isUp(st);
     const a = art();
     if (a) {
       a.place(paint, s, h, st, alive, shadeOf(s));
-      // The most recent places stand in a pool of light on the shaded ground (dim by recency, below).
       const sun = groundShade() ? Math.max(0, (lightOf(s) - 0.6) / 0.4) : 0;
       if (sun > 0) {
         const c = iso(gx + 1, gy + 1, Math.min(h, 60) * 0.5);
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        glow(c.x, c.y, 70, '#ffe7a0', 0.42 * sun);
-        ctx.restore();
+        additiveGlow(c.x, c.y, 70, '#ffe7a0', 0.42 * sun);
       }
       a.buzz(paint, s, s.agent.channels.find((c) => c.type === 'buzz')?.state ?? null);
       roofRing(s, h);
@@ -747,7 +662,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     const D0 = iso(gx, gy + 2, h), C0 = iso(gx + 2, gy + 2, h), Cb = iso(gx + 2, gy + 2), Db = iso(gx, gy + 2), Bb = iso(gx + 2, gy), B0 = iso(gx + 2, gy, h);
     const wall = pattern(ctx, 'n_wall');
     if (wall) {
-      // Glass-and-steel walls; light from the top-left, so the right face sits in shade.
       poly([D0, C0, Cb, Db], wallAt(wall, D0, C0.x - D0.x, C0.y - D0.y));
       poly([D0, C0, Cb, Db], vgrad(D0.y, Db.y, 'rgba(8,16,32,.15)', 'rgba(4,8,18,.55)'));
       poly([C0, B0, Bb, Cb], wallAt(wall, C0, B0.x - C0.x, B0.y - C0.y));
@@ -760,7 +674,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         vgrad(iso(gx + 2, gy, h).y, iso(gx + 2, gy + 2).y, '#132542', '#060c17'));
     }
     windows(s, h, col, st === 'working' ? 0.62 : st === 'blocked' ? 0.55 : alive ? 0.22 : 0.03, st === 'working' ? 4 : st === 'blocked' ? 6 : 0.35, !!wall);
-    // Space stripe under the roof.
     poly([iso(gx, gy + 2, h - 7), iso(gx + 2, gy + 2, h - 7), iso(gx + 2, gy + 2, h - 3), iso(gx, gy + 2, h - 3)], rgba(sc, 0.85));
     const p1 = iso(gx, gy + 2, 2), p2 = iso(gx + 2, gy + 2, 2), p3 = iso(gx + 2, gy, 2);
     const A = iso(gx, gy, h), B = iso(gx + 2, gy, h), C = iso(gx + 2, gy + 2, h), D = iso(gx, gy + 2, h);
@@ -786,15 +699,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (st === 'working') { const c = iso(gx + 1, gy + 1, h + 30 + Math.sin(T * 2.5 + s.seed) * 3); crystal(c.x, c.y, 5, col); }
     if (st === 'blocked') {
       const c = iso(gx + 1, gy + 1, h + 8);
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      glow(c.x, c.y, 40, GOLD, 0.3 + 0.22 * Math.sin(T * 8));
-      ctx.restore();
+      additiveGlow(c.x, c.y, 40, GOLD, 0.3 + 0.22 * Math.sin(T * 8));
     }
     roofRing(s, h);
   }
 
-  /** Usage just landed on this roof (or crop), or the session restarted: a ring spreads from it. */
   function roofRing(s: Slot, h: number) {
     const roof = unitFx(s.agent.id);
     if (roof.roof <= 0) return;
@@ -897,7 +806,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   function drawUnit(s: Slot) {
     const p = unitIso(s);
-    const st = s.agent.status, alive = ALIVE.has(st);
+    const st = s.agent.status, alive = isUp(st);
     const f = unitFx(s.agent.id);
     const shirt = kindOf(s.agent.kind);
     if (s.agent.id === selected) {
@@ -923,10 +832,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ctx.restore();
     }
     if (f.flash > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      glow(p.x, p.y - 18, 44, f.flashC, f.flash * 0.6);
-      ctx.restore();
+      additiveGlow(p.x, p.y - 18, 44, f.flashC, f.flash * 0.6);
     }
     if (st === 'missing') {
       ctx.save();
@@ -934,7 +840,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ellipse(p.x, p.y, 13, 6.5);
       ctx.restore();
       const ghost = 0.22 + (Math.sin(T * 9 + s.seed) > 0.85 ? 0.2 : 0);
-      // A painted theme puts its stand-in where the unit should be; the city, a flickering hologram.
       const a = art();
       const holo = a ? null : sprite(robotName(s), 'ghost');
       if (a) a.standIn(paint, p.x, p.y, 0.55 + ghost);
@@ -951,7 +856,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.beginPath(); ctx.ellipse(p.x, p.y, 10, 4.5, 0, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
     if (st === 'exited') {
-      // Fallen over: the process ended; rostr relaunches it if the agent asks for that.
       const a = art();
       const lying = a ? null : sprite(robotName(s), 'gray');
       ctx.save();
@@ -974,37 +878,30 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     const phase = s.seed;
     const flip = f.flip;
     const walking = f.phase === 'out' || f.phase === 'back';
-    // At the building a working unit bustles; on the road it strides (a bob per step and a sway).
     const bob = walking ? Math.abs(Math.sin(T * 11 + phase)) * 2.6
       : st === 'working' ? Math.abs(Math.sin(T * 9 + phase)) * 2.2 : alive ? Math.sin(T * 2 + phase) * 0.8 : 0;
     const sway = walking ? Math.sin(T * 11 + phase) * 0.06 : 0;
-    const alpha = st === 'node_offline' ? 0.4 : st === 'disabled' ? 0.55 : 1;
+    const alpha = (st === 'node_offline' ? 0.4 : st === 'disabled' ? 0.55 : 1) * (1 - f.warp * 0.6);
     const atWork = st === 'working' && f.phase === 'home';
     const a = art();
-    if (a) {
+    const robot = a ? null : sprite(robotName(s), alive ? undefined : 'gray');
+    if (a || robot) {
       ctx.save();
-      ctx.globalAlpha = alpha * (1 - f.warp * 0.6);
-      a.unit(paint, p.x, p.y - bob, { shirt, cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !alive, seed: s.seed, flip, blocked: st === 'blocked' });
-      ctx.restore();
-      if (f.phase === 'out') carry(s, p.x, p.y - bob, flip);
-      return;
-    }
-    const robot = sprite(robotName(s), alive ? undefined : 'gray');
-    if (robot) {
-      // Squash and stretch: a quick stride while working, slow breathing at rest, a hop when blocked.
-      const hop = st === 'blocked' ? Math.abs(Math.sin(T * 6 + phase)) * 5 : 0;
-      const sy = atWork ? 1 + Math.sin(T * 18 + phase) * 0.035 : walking ? 1 + Math.abs(Math.sin(T * 11 + phase)) * 0.03 : 1 + Math.sin(T * 2 + phase) * 0.015;
-      ctx.save();
-      ctx.globalAlpha = alpha * (1 - f.warp * 0.6);
-      stand(ctx, robot, p.x, p.y - bob - hop, UNIT_H, { flip, sy, sx: 2 - sy, rot: sway });
+      ctx.globalAlpha = alpha;
+      if (a) {
+        a.unit(paint, p.x, p.y - bob, { shirt, cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !alive, seed: s.seed, flip, blocked: st === 'blocked' });
+      } else if (robot) {
+        const hop = st === 'blocked' ? Math.abs(Math.sin(T * 6 + phase)) * 5 : 0;
+        const sy = atWork ? 1 + Math.sin(T * 18 + phase) * 0.035 : walking ? 1 + Math.abs(Math.sin(T * 11 + phase)) * 0.03 : 1 + Math.sin(T * 2 + phase) * 0.015;
+        stand(ctx, robot, p.x, p.y - bob - hop, UNIT_H, { flip, sy, sx: 2 - sy, rot: sway });
+      }
       ctx.restore();
       if (f.phase === 'out') carry(s, p.x, p.y - bob, flip);
       return;
     }
     const visor = st === 'blocked' ? GOLD : st === 'working' ? '#ffffff' : st === 'done' ? GREEN : alive ? '#9ff3ff' : '#3a4656';
-    body(p.x, p.y - bob, alive ? shirt : DEAD, alpha * (1 - f.warp * 0.6), visor, shirt.glyph, heartbeat.get(s.island.id)?.blink ?? 0);
+    body(p.x, p.y - bob, alive ? shirt : DEAD, alpha, visor, shirt.glyph, heartbeat.get(s.island.id)?.blink ?? 0);
     if (st === 'working') {
-      // Sparks off the keyboard: the one motion only working units have.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       for (let k = 0; k < 3; k++) {
@@ -1016,12 +913,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     }
   }
 
-  // ─── helpers: the subagents and advisors an agent ran this hour or last (usage.helpers) stand around
-  // its building or plot, busy while it works and at rest otherwise. The other kinds' characters play
-  // them, since your own agents may all be one kind: a subagent is the Claude or Codex character
-  // (robot, farmer, scientist or worker; fixed by its name), an advisor the pi one.
-
-  /** Where helpers stand, from the building's corner: around its front corner and right face. */
+  // Helpers use a distinct cast, stable by role and name even when all agents share a kind.
   const HELPER_SPOTS: [number, number][] = [[2.05, 2.75], [2.75, 2.05], [2.85, 1.0]];
 
   function helperKind(h: Helper): string {
@@ -1053,17 +945,13 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     stand(ctx, robot, p.x, p.y - bob, UNIT_H * 0.72, { flip: true, sy, sx: 2 - sy });
   }
 
-  /** What a unit carries to the base: the painted theme's goods, a glowing data cube in the city. */
   function carry(s: Slot, x: number, y: number, flip: boolean) {
     const hx = x + (flip ? 9 : -9), hy = y - 24;
     const a = art();
     if (a) { a.carry(paint, s, hx, hy, flip); return; }
     const c = kindOf(s.agent.kind).c;
     const r = 4.5, cy = hy - 2 + Math.sin(T * 6 + s.seed) * 1.2;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    glow(hx, cy, 16, c, 0.55);
-    ctx.restore();
+    additiveGlow(hx, cy, 16, c, 0.55);
     poly([{ x: hx, y: cy - r }, { x: hx + r, y: cy - r / 2 }, { x: hx, y: cy }, { x: hx - r, y: cy - r / 2 }], rgba(c, 0.95));
     poly([{ x: hx - r, y: cy - r / 2 }, { x: hx, y: cy }, { x: hx, y: cy + r }, { x: hx - r, y: cy + r / 2 }], rgba(c, 0.6));
     poly([{ x: hx, y: cy }, { x: hx + r, y: cy - r / 2 }, { x: hx + r, y: cy + r / 2 }, { x: hx, y: cy + r }], rgba(c, 0.4));
@@ -1077,7 +965,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   const AT_HOME = 4; // seconds working at the building between trips
   const AT_BASE = 1.5;
 
-  /** The point `d` tiles along a route, and the direction of travel there. */
   function along(route: P[], d: number): P & { dx: number; dy: number } {
     let left = d;
     for (let i = 1; i < route.length; i++) {
@@ -1093,12 +980,8 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return { x: route[0]?.x ?? 0, y: route[0]?.y ?? 0, dx: 0, dy: 0 };
   }
 
-  /**
-   * Working: wait at the building, carry to the base, wait, walk back, again. Stopped working while
-   * away: walk home and stay. Never teleports, so a status change shows as a unit turning round.
-   */
-  function stepWalker(s: Slot, dt: number) {
-    const f = unitFx(s.agent.id);
+  // If work stops mid-trip, turn around rather than teleporting home.
+  function stepWalker(s: Slot, f: UnitFx, dt: number) {
     const L = s.routeLength;
     if (f.dist > L) f.dist = L;
     if (s.agent.status === 'working' && L > 0) {
@@ -1139,10 +1022,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y });
   const arcTop = (a: P, b: P): P => ({ x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - 24 - Math.hypot(b.x - a.x, b.y - a.y) * 0.22 });
 
-  /**
-   * An arc from each worker to its manager, in the manager's colour (the painted theme's rope): faint,
-   * bright for the selected or hovered agent's lines, with goods flowing up while the worker works.
-   */
   function drawLinks() {
     if (!world.links.length) return;
     ctx.save();
@@ -1150,11 +1029,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (!look) ctx.globalCompositeOperation = 'lighter';
     // World units shrink with the camera: zoomed out, lines keep their width on screen.
     const px = 1 / Math.min(1, cam.z);
+    ctx.setLineDash(look ? look.dash.map((d) => d * px) : []);
     for (const { from, to } of world.links) {
-      const lit = [selected, hover].some((id) => id === from.agent.id || id === to.agent.id);
+      const lit = from.agent.id === selected || to.agent.id === selected || from.agent.id === hover || to.agent.id === hover;
       const c = look ? look.color : kindOf(to.agent.kind).c;
       const a = linkEnd(from), b = linkEnd(to), m = arcTop(a, b);
-      ctx.setLineDash(look ? look.dash.map((d) => d * px) : []);
       const dim = lightOf(from); // the line is the reporting agent's
       ctx.strokeStyle = rgba(c, (lit ? 0.9 : look ? 0.55 : 0.4) * dim);
       ctx.lineWidth = (lit ? 2.4 : 1.6) * px;
@@ -1226,7 +1105,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   }
 
   const CHIP_FONT = `600 9px ${MONO}`;
-  /** Chip text → its width in CHIP_FONT, measured once. */
   const chipWidths = new Map<string, number>();
   function chipWidth(s: string): number {
     let w = chipWidths.get(s);
@@ -1257,35 +1135,33 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   const SVC_PIP_W = 14;
   const SVC_PIP_FONT = `700 8px ${MONO}`;
-  /** A name plate laid out for `name`: its lines, size, service marker, and font; `whole` for the selected agent's full name. */
   interface Plate { name: string; lines: string[]; w: number; h: number; font: string; line: number; whole: boolean; svc: ServiceLook | null }
-  /** Name plates by agent id, [whole][size]: the core on one line or the whole name wrapped, measured once per name and service. */
-  const plates = [[new Map<string, Plate>(), new Map<string, Plate>()], [new Map<string, Plate>(), new Map<string, Plate>()]];
-  // Measured before the web font arrived, they would keep the fallback font's widths.
-  document.fonts?.addEventListener('loadingdone', () => { for (const sizes of plates) for (const m of sizes) m.clear(); chipWidths.clear(); });
-
-  /** An agent's name plate: the selected agent's whole name, wrapped; anyone else's core on one line. */
+  // Measurements made before the web font loads use fallback widths.
+  document.fonts?.addEventListener('loadingdone', () => {
+    for (const f of fx.values()) f.plates = undefined;
+    chipWidths.clear();
+  });
   function plateOf(s: Slot, size: 0 | 1): Plate {
     const id = s.agent.id, whole = id === selected ? 1 : 0, name = s.agent.name;
     const svc = settings.showService ? serviceOf(s.agent) : null;
-    let plate = plates[whole][size].get(id);
+    const plates: Plate[] = unitFx(id).plates ??= [];
+    const key = whole * 2 + size;
+    let plate = plates[key];
     if (!plate || plate.name !== name || plate.svc?.id !== svc?.id) {
       ctx.font = NAME_FONTS[size];
       const width = (t: string) => ctx.measureText(t).width;
       const lines = whole ? wrapName(name, NAME_MAX, width) : [oneLine(coreName(name), NAME_MAX, width)];
       const w = Math.max(...lines.map(width)) + 2 * NAME_PAD_X + (svc ? SVC_PIP_W : 0);
       plate = { name, lines, w, h: lines.length * NAME_LINE[size] + 2 * NAME_PAD_Y, font: NAME_FONTS[size], line: NAME_LINE[size], whole: whole === 1, svc };
-      plates[whole][size].set(id, plate);
+      plates[key] = plate;
     }
     return plate;
   }
 
-  /** A name plate, its top at `y`, centred on `x`. */
   function namePlate(plate: Plate, x: number, y: number, col: string) {
     const left = x - plate.w / 2;
     ctx.fillStyle = pal().map.stroke;
     ctx.beginPath(); ctx.roundRect(left, y, plate.w, plate.h, 8); ctx.fill();
-    // Edged in its own colour, faint; the selected agent's (its whole name) in full.
     const alpha = ctx.globalAlpha;
     if (!plate.whole) ctx.globalAlpha = alpha * 0.35;
     ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.stroke();
@@ -1354,23 +1230,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.textBaseline = 'alphabetic';
   }
 
-  function unitOverlay(s: Slot) {
-    ctx.globalAlpha = lightOf(s);
-    try { helperLabels(s); statusOver(s); placeBadges(s); } finally { ctx.globalAlpha = 1; }
-  }
-
-  /** Name plates go over the units' status icons and badges: the names matter most. */
-  function plateOverlay(s: Slot) {
-    ctx.globalAlpha = lightOf(s);
-    try { unitPlate(s); } finally { ctx.globalAlpha = 1; }
-  }
-
   /** What you are looking at, a blocked agent, a fresh flash: named at any zoom, drawn on top. */
   const loudOf = (s: Slot) => {
     const id = s.agent.id;
     return id === selected || id === hover || s.agent.status === 'blocked' || unitFx(id).flash > 0;
   };
-  /** Whether the agent's name shows at this zoom (nameplate.ts). */
   const namedAt = (s: Slot, z: number) => plateShown(s.agent.status, loudOf(s), presence.named.has(s.agent.id), z);
   const rankOf = (s: Slot) => plateRank(s.agent.status, loudOf(s), presence.named.has(s.agent.id), presence.lit.get(s.agent.id) ?? 0);
   const byPlateRank = (a: Slot, b: Slot) => rankOf(a) - rankOf(b);
@@ -1388,42 +1252,31 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     plateQueue.sort(byPlateRank);
   }
 
-  // ─── badges (badges.ts): an agent's tokens through the viewer's rules, over its place where its
-  // reporting line meets it. Alarm and notice badges always show, quiet ones up close or when the agent
-  // is looked at; an alarm pulses at full strength, but the agent keeps its own light and sleep: a
-  // failing MR on an empty pane is a loud marker over a quiet place, not an agent at work.
-
   const MAP_BADGES = 3;
   interface BadgePiece { b: Badge; glyph: IconName | null; emoji: string; text: string; marker: boolean; w: number }
   interface BadgeLayout { list: readonly Badge[]; near: boolean; far: boolean; pieces: BadgePiece[]; more: string; moreW: number; height: number }
-  const badgeLayouts = new Map<string, BadgeLayout>();
-  interface BadgeHit { agentId: string; action: BadgeAction; x: number; y: number; w: number; h: number; round: boolean }
-  const badgeHits: BadgeHit[] = [];
-  let badgeHitCount = 0;
-  /** Name plates drawn this frame, top-most last: agent ids and boxes (x0, y0, x1, y1 each), reused. */
-  const plateHitIds: string[] = [];
-  const plateHitBoxes: number[] = [];
-  let plateHitCount = 0;
+  // Record overlays in paint order so the last drawn wins. Plates use half the touch slop of badges.
+  interface Hit { id: string; action?: BadgeAction; x: number; y: number; right: number; bottom: number; radius: number }
+  const overlays: Hit[] = [];
+  let hitCount = 0;
 
-  function plateAt(x: number, y: number, slop = 0): string | null {
-    for (let i = plateHitCount - 1; i >= 0; i--) {
-      const k = i * 4;
-      if (x >= plateHitBoxes[k] - slop && x <= plateHitBoxes[k + 2] + slop && y >= plateHitBoxes[k + 1] - slop && y <= plateHitBoxes[k + 3] + slop) return plateHitIds[i];
-    }
-    return null;
+  function recordHit(id: string, x: number, y: number, right: number, bottom: number, action?: BadgeAction, radius = 0) {
+    const hit = overlays[hitCount];
+    if (hit) {
+      hit.id = id; hit.x = x; hit.y = y; hit.right = right; hit.bottom = bottom;
+      hit.action = action; hit.radius = radius;
+    } else overlays.push({ id, x, y, right, bottom, action, radius });
+    hitCount++;
   }
 
-  function badgeHit(x: number, y: number, slop = 0): BadgeHit | null {
-    for (let i = badgeHitCount - 1; i >= 0; i--) {
-      const hit = badgeHits[i];
-      if (hit.round) {
-        if (Math.hypot(x - hit.x - hit.w / 2, y - hit.y - hit.h / 2) <= hit.w / 2 + slop) return hit;
-      } else if (x >= hit.x - slop && x <= hit.x + hit.w + slop && y >= hit.y - slop && y <= hit.y + hit.h + slop) return hit;
+  function under(x: number, y: number, slop: number): { id: string | null; action?: BadgeAction } {
+    for (let i = hitCount - 1; i >= 0; i--) {
+      const hit = overlays[i], r = hit.radius, pad = hit.action ? slop : slop / 2;
+      if (r ? Math.hypot(x - hit.x - r, y - hit.y - r) <= r + pad
+        : x >= hit.x - pad && x <= hit.right + pad && y >= hit.y - pad && y <= hit.bottom + pad) return hit;
     }
-    return null;
+    return { id: pick(x, y, slop) };
   }
-
-  /** Dark ink on a light colour, white on a dark one (a marker's icon on its disc). */
   function inkOn(hex: string): string {
     const n = Number.parseInt(hex.slice(1), 16);
     return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? '#10161f' : '#ffffff';
@@ -1439,7 +1292,8 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (top.x < -160 || top.x > W + 160 || top.y < -60 || top.y > H + 120) return;
     const pad = 6, gap = 4, hgt = 16, ICON = 12, MARK = 22;
     const far = !(z >= 0.6 || near);
-    let layout = badgeLayouts.get(id);
+    const state = unitFx(id);
+    let layout = state.badges;
     // Text measurement and badge objects change with data or reveal mode, not with each frame.
     if (!layout || layout.list !== list || layout.near !== near || layout.far !== far) {
       ctx.font = `700 10px ${MONO}`;
@@ -1458,7 +1312,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       const moreW = more ? ctx.measureText(more).width + pad * 2 : 0;
       const height = pieces.reduce((sum, p) => sum + (p.marker ? MARK : hgt) + gap, 0) + (more ? hgt : -gap);
       layout = { list, near, far, pieces, more, moreW, height };
-      badgeLayouts.set(id, layout);
+      state.badges = layout;
     }
     const { pieces, more, moreW } = layout;
     if (!pieces.length) return;
@@ -1475,15 +1329,8 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       const alarm = p.b.urgency === 'alarm';
       const lift = alarm ? Math.abs(Math.sin(T * 6 + k)) * 2 : 0;
       const x = top.x - p.w / 2;
-      if (p.b.action) {
-        let hit = badgeHits[badgeHitCount];
-        if (!hit) badgeHits[badgeHitCount] = hit = { agentId: id, action: p.b.action, x: 0, y: 0, w: 0, h: 0, round: false };
-        hit.agentId = id; hit.action = p.b.action; hit.x = x; hit.y = y - lift; hit.w = p.w; hit.h = p.marker ? MARK : hgt; hit.round = p.marker;
-        badgeHitCount++;
-      }
+      if (p.b.action) recordHit(id, x, y - lift, x + p.w, y - lift + hgt, p.b.action, p.marker ? MARK / 2 : 0);
       if (p.marker) {
-        // A marker over the place, like a quest marker: a disc in the rule's colour with its icon, and
-        // for an alarm a ring that keeps spreading.
         const r = MARK / 2, cx = top.x, cy = y + r - lift;
         if (alarm) {
           const t = (T * 1.4) % 1;
@@ -1519,7 +1366,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.restore();
   }
 
-  /** Each helper's name under it, once zoomed in close or while its agent is selected or hovered. */
   function helperLabels(s: Slot) {
     if (cam.z < 0.9 && s.agent.id !== selected && s.agent.id !== hover) return;
     const crew = usage.helpers.get(s.agent.id);
@@ -1530,7 +1376,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     }
   }
 
-  /** The status icon over the character; none while asleep (no character to wear it). */
   function statusOver(s: Slot) {
     if (asleep(s)) return;
     const p = w2s(unitIso(s));
@@ -1538,18 +1383,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     statusIcon(s, p.x, p.y - (art()?.unitH ?? UNIT_H) * cam.z - 6);
   }
 
-  /** The name plate under the unit (on the empty spot when asleep), and up close its chips: where it runs, and its Buzz channel. */
   function unitPlate(s: Slot) {
     const z = cam.z;
     const p = w2s(unitIso(s));
     const id = s.agent.id;
     const st = s.agent.status;
-    const nameC = id === selected ? pal().map.selected : ALIVE.has(st) ? pal().map.text : pal().map.textDim;
+    const nameC = id === selected ? pal().map.selected : isUp(st) ? pal().map.text : pal().map.textDim;
     const plate = plateOf(s, z >= 0.9 ? 1 : 0), top = p.y + NAME_TOP, below = top + plate.h;
     namePlate(plate, p.x, top, nameC);
-    const k = plateHitCount * 4;
-    plateHitIds[plateHitCount++] = id;
-    plateHitBoxes[k] = p.x - plate.w / 2; plateHitBoxes[k + 1] = top; plateHitBoxes[k + 2] = p.x + plate.w / 2; plateHitBoxes[k + 3] = below;
+    recordHit(id, p.x - plate.w / 2, top, p.x + plate.w / 2, below);
     if ((z >= 0.75 || loudOf(s)) && !asleep(s)) {
       const m = pal().map;
       // Where it runs, unless that only repeats the name above it (a thread is named by its title).
@@ -1575,13 +1417,10 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     text(i.name.toUpperCase(), front.x, front.y + 24, pal().map.text, `700 ${z > 0.7 ? 15 : 13}px ${display()}`);
     ctx.restore();
     const herdr = i.node?.versions?.herdr;
-    const whole = tallies.get(i);
-    const count = whole?.agents ?? 0, away = whole?.packed ?? 0;
     // On a painted theme's ground the dark state inks would vanish under the label stroke: light text there.
-    text(`${nc.label.toUpperCase()}${herdr ? ` · herdr ${herdr}` : ''} · ${count} agent${count === 1 ? '' : 's'}${away ? ` · ${away} packed away` : ''}`, front.x, front.y + 40, theme.painted ? pal().map.textDim : nc.c, `600 10px ${MONO}`);
+    text(`${nc.label.toUpperCase()}${herdr ? ` · herdr ${herdr}` : ''} · ${tallies.get(i)}`, front.x, front.y + 40, theme.painted ? pal().map.textDim : nc.c, `600 10px ${MONO}`);
     for (const d of i.districts) {
       const a = w2s(iso(d.x0 + 0.4, d.y0 + 0.5, 6));
-      const tally = tallies.get(d), working = tally?.working ?? 0;
       ctx.save();
       if ('letterSpacing' in ctx) ctx.letterSpacing = '2px';
       // Painted themes' signs carry the space colour; the label over them stays light to read on the ground.
@@ -1589,19 +1428,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       text(d.name.toUpperCase(), a.x, a.y, label, `700 ${z > 0.7 ? 12 : 11}px ${display()}`, 'left');
       ctx.restore();
       if (z <= 0.45) continue;
-      const quiet = tally?.packed ?? 0;
-      text(`${d.slots.length} agent${d.slots.length === 1 ? '' : 's'}${working ? ` · ${working} working` : ''}${quiet ? ` · ${quiet} packed away` : ''}`, a.x, a.y + 13, theme.painted ? pal().map.textDim : rgba(d.color, 0.75), `500 9px ${MONO}`, 'left');
-      // Each team: its manager's name over its strip, then how many and how busy.
+      text(tallies.get(d)!, a.x, a.y + 13, theme.painted ? pal().map.textDim : rgba(d.color, 0.75), `500 9px ${MONO}`, 'left');
       for (const t of d.teams) {
         const p = w2s(iso(t.x0 + 0.35, t.y0 + 0.45, theme.painted ? 18 : 4));
-        const busy = tallies.get(t)?.working ?? 0;
         text(t.manager.agent.name.toUpperCase(), p.x, p.y, theme.painted ? pal().map.text : kindOf(t.manager.agent.kind).c, `700 ${z > 0.7 ? 10 : 9}px ${display()}`, 'left');
-        if (z > 0.6) text(`team · ${t.slots.length}${busy ? ` · ${busy} working` : ''}`, p.x, p.y + 11, theme.painted ? pal().map.textDim : rgba(d.color, 0.7), `500 8.5px ${MONO}`, 'left');
+        if (z > 0.6) text(tallies.get(t)!, p.x, p.y + 11, theme.painted ? pal().map.textDim : rgba(d.color, 0.7), `500 8.5px ${MONO}`, 'left');
       }
     }
   }
 
-  /** Live usage: embers fly from the unit into its own roof, which then rings (see drawBuilding). */
   function drawEmbers() {
     const gold = pal().map.money;
     ctx.save();
@@ -1649,26 +1484,14 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     }
   }
 
-  // ─── dim by recency (recency.ts): quiet agents dim relative to the most recently active ones. Their
-  // sprites come from darkened copies (sprites.ts setShade), a tower's walls get the same darkness as
-  // one shape and a crop plot's soil as another, so nothing turns see-through and nothing costs an
-  // extra canvas. Blocked, selected and hovered agents stay lit.
-
   let litAt = -Infinity;
-  /** Asleep (presence.ts sleeps), when the viewer hides sleepers; selecting or hovering it does not wake it. */
   function asleep(s: Slot): boolean {
     return settings.hideSleepers && sleeps(s.agent, store.lastActive, Date.now());
   }
 
-  /** Per-agent state goes when its agent leaves the map. */
-  const prune = (m: Map<string, unknown>) => { for (const id of m.keys()) if (!world.slots.has(id)) m.delete(id); };
-
   function updateLit() {
     presence.relight();
-    prune(badgeLayouts);
-    prune(fx);
-    prune(heights);
-    for (const sizes of plates) for (const m of sizes) prune(m);
+    for (const id of fx.keys()) if (!world.slots.has(id)) fx.delete(id);
   }
 
   function lightOf(s: Slot): number {
@@ -1677,12 +1500,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return presence.lit.get(id) ?? 1;
   }
 
-  /**
-   * A painted theme's ground (grass, lab floor, carpet) is brighter than any place on it, so darkening
-   * quiet places alone leaves nothing standing out. With dimming on, the whole ground (with its cores
-   * and scenery) sits in this much shade, and agents range from full light (the most recent, brighter
-   * than the ground) to darker than it (the quietest).
-   */
+  // Shade painted ground as well: otherwise even dimmed places stand out against the bright floor.
   const GROUND_SHADE = 0.32;
   const groundShade = () => (theme.painted && settings.dimQuiet ? GROUND_SHADE : 0);
 
@@ -1703,20 +1521,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     drawCount++;
   }
 
-  /** An ember reached its roof, which rings (roofRing). */
   function emberLanded(e: Ember) {
     const f = unitFx(e.agent);
     f.roof = 1;
     f.roofC = pal().map.money;
   }
 
-  // Frame pacing: every frame redraws the whole map, so frames cost what the scene costs. At most 60 a
-  // second (a faster screen gets every second or third of its refreshes) while something moves that the
-  // eye follows: the camera, an effect, the viewer's hand in the last moments. Otherwise only the ambient
-  // life moves (walking, bobbing, twinkling): 30 a second. While the window is not in front, half of
-  // each: 30 and 15. Each limit is a little under its interval, as refreshes do not land exactly on it.
+  // Target 60 fps during interaction/effects, 30 for ambient motion. Halve both when unfocused;
+  // allow 3 ms of refresh jitter so a slightly early frame isn't skipped.
   const FULL_MS = 1000 / 60 - 3, AMBIENT_MS = 1000 / 30 - 3, BEHIND_MS = 1000 / 15 - 3, HAND_MS = 2000;
-  /** Whether a unit's own effect (warp, flash, wave, roof) was still playing at the last frame drawn. */
   let unitFxLive = false;
   function lively(now: number): boolean {
     if (now - handAt < HAND_MS || unitFxLive) return true;
@@ -1749,12 +1562,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       f.roof = Math.max(0, f.roof - dt / 1.4);
       if (f.warp || f.flash || f.wave || f.roof) unitFxLive = true;
     }
-    // Places ease toward their Stack.
     const ease = Math.min(1, dt * 2.5), clock = Date.now();
     for (const s of world.slots.values()) {
-      const cur = heights.get(s.agent.id) ?? STACK_MIN;
-      heights.set(s.agent.id, cur + (targetHeight(s, clock) - cur) * ease);
-      stepWalker(s, dt);
+      const f = unitFx(s.agent.id);
+      f.height += (targetHeight(s, clock) - f.height) * ease;
+      stepWalker(s, f, dt);
     }
     for (const h of heartbeat.values()) h.blink = Math.max(0, h.blink - dt * 2.5);
     floats.step(dt / 2.4);
@@ -1800,18 +1612,18 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     }
     drawList.length = drawCount;
     drawList.sort(byDepth);
-    for (const it of drawList) {
-      const { slot } = it;
-      setShade(slot ? shadeOf(slot) : ground);
-      try {
+    try {
+      for (const it of drawList) {
+        const { slot } = it;
+        setShade(slot ? shadeOf(slot) : ground);
         switch (it.kind) {
           case 'decor': if (it.decor) drawDecor(it.decor); break;
           case 'place': if (slot) drawBuilding(slot); break;
           case 'unit': if (slot) drawUnit(slot); break;
           case 'helper': if (slot && it.helper) drawHelper(slot, it.helper, it.spot); break;
         }
-      } finally { setShade(0); }
-    }
+      }
+    } finally { setShade(0); }
     drawLinks();
     drawRings();
     drawBeams();
@@ -1820,12 +1632,21 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     else drawDrones();
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    badgeHitCount = 0;
-    plateHitCount = 0;
+    hitCount = 0;
     for (const i of world.islands) islandOverlay(i);
     queuePlates();
-    for (const s of world.slots.values()) unitOverlay(s);
-    for (const s of plateQueue) plateOverlay(s);
+    try {
+      for (const s of world.slots.values()) {
+        ctx.globalAlpha = lightOf(s);
+        helperLabels(s);
+        statusOver(s);
+        placeBadges(s);
+      }
+      for (const s of plateQueue) {
+        ctx.globalAlpha = lightOf(s);
+        unitPlate(s);
+      }
+    } finally { ctx.globalAlpha = 1; }
     floatOverlay();
     requestAnimationFrame(frame);
   }
@@ -1835,12 +1656,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   let bannerTimer = 0;
   function showBanner(title: string, sub: string, c: string) {
-    banner.innerHTML = '';
-    const t = document.createElement('b');
-    t.textContent = title;
-    const s = document.createElement('span');
-    s.textContent = sub;
-    banner.append(t, s);
+    banner.replaceChildren(node('b', '', title), node('span', '', sub));
     banner.style.setProperty('--c', c);
     banner.classList.remove('show');
     void banner.offsetWidth; // restart the animation
@@ -1879,7 +1695,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         break;
       }
       case 'reports_to_changed': {
-        // The new line forms: a beam from the agent up to its manager.
         const next = str(d.new);
         const boss = next ? store.agentByPrincipal(next) : undefined;
         const c = art()?.link.color ?? (boss ? kindOf(boss.kind).c : CYAN);
@@ -1924,11 +1739,10 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       case 'node_disconnected':
       case 'node_stale':
       case 'node_offline': {
-        const look = {
+        const [c, title] = {
           node_connected: [GREEN, 'COMPUTER ONLINE'], node_disconnected: ['#ff8a4c', 'COMPUTER DISCONNECTED'],
           node_stale: ['#ffb547', 'COMPUTER STALE'], node_offline: [RED, 'COMPUTER OFFLINE'],
-        }[e.type] ?? [CYAN, ''];
-        const [c, title] = look;
+        }[e.type];
         if (e.node_id) boots.add({ island: e.node_id, c, t: 0 });
         showBanner(title, store.nodes.get(e.node_id ?? '')?.name ?? '', c);
         break;
@@ -1947,27 +1761,19 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     }
   }
 
-  // A tall viewport (phone) gets the column layout; see world.ts.
   const columnMode = () => H > W * 1.15;
   let column = false;
-  // Packed away (presence.ts, settings.packQuiet): off the map; the lists, search and labels still count
-  // them. Decided at each rebuild, so nothing vanishes mid-look.
-
-  /** How many agents are packed away on a computer, or in one of its spaces. */
-  function packedOn(nodeId: string, spaceId?: string): number {
-    let n = 0;
-    for (const id of presence.packed) {
-      const a = store.agents.get(id);
-      if (a && a.node_id === nodeId && (!spaceId || a.space_id === spaceId)) n++;
-    }
-    return n;
+  function workingLabel(slots: Slot[]) {
+    let working = 0;
+    for (const s of slots) if (s.agent.status === 'working') working++;
+    return working ? ` · ${working} working` : '';
   }
+  const agentCount = (n: number) => `${n} agent${n === 1 ? '' : 's'}`;
 
-  const workingIn = (slots: Slot[]) => { let n = 0; for (const s of slots) if (s.agent.status === 'working') n++; return n; };
-
-  /** Works out what only a rebuild changes (bounds, cores, places, tallies). */
   function measureWorld() {
-    bounds = worldBounds();
+    byUnit = byPlace = undefined;
+    bounds = projectedBounds(world.islands.flatMap((i) => i.slabs));
+    bounds.y0 -= 160;
     cores = world.islands.map((i) => iso(i.core.x, i.core.y));
     places = [...world.slots.values()].map((s) => ({ x: s.gx + 1, y: s.gy + 1 }));
     tallies.clear();
@@ -1975,10 +1781,10 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       let agents = 0;
       for (const d of i.districts) {
         agents += d.slots.length;
-        tallies.set(d, { working: workingIn(d.slots), packed: packedOn(i.id, d.id) });
-        for (const t of d.teams) tallies.set(t, { working: workingIn(t.slots) });
+        tallies.set(d, agentCount(d.slots.length) + workingLabel(d.slots) + presence.packedLabel(i.id, d.id));
+        for (const t of d.teams) tallies.set(t, `team · ${t.slots.length}` + workingLabel(t.slots));
       }
-      tallies.set(i, { agents, packed: packedOn(i.id) });
+      tallies.set(i, agentCount(agents) + presence.packedLabel(i.id));
     }
   }
 
@@ -2010,7 +1816,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   return {
     refresh,
     select(id) {
-      // A burst at the feet of whatever was just picked.
       if (id && id !== selected && animating()) rings.add({ agent: id, c: pal().map.selected, t: 0 });
       if (id !== flight) flight = null;
       selected = id;

@@ -1,4 +1,4 @@
-import { obj, str, tokenList } from './data';
+import { obj, str, strings, tokenList } from './data';
 import { fnv1a } from './hash';
 import { coreName, namePieces, splitCopy } from './nameplate';
 import { store } from './store';
@@ -37,28 +37,25 @@ const STATUSES: Record<string, Omit<StatusLook, 'c'>> = {
   disabled: { label: 'disabled', icon: '❚❚', up: false },
   retired: { label: 'retired', icon: '·', up: false },
 };
+export const isUp = (status: string) => STATUSES[status]?.up === true;
+
 export function statusOf(s: string): StatusLook {
   const p = pal();
   return { ...(STATUSES[s] ?? { label: s, icon: '?', up: false }), c: p.status[s] ?? p.statusOther };
 }
 
-/** A status as an icon, like the map's over a character: typing dots, a warning diamond, a tick, a z… */
 export function statusIcon(status: string): string {
   const st = statusOf(status);
   const inner = status === 'working' ? '<i></i><i></i><i></i>' : esc(st.icon);
   return `<span class="sti s-${esc(status)}" role="img" aria-label="${esc(st.label)}" title="${esc(st.label)}">${inner}</span>`;
 }
 
-/**
- * An agent's name in a list (the units list, the loop bar): its short name (nameplate.ts), which the
- * list's width cuts with `…` while a copy number stays; the whole name as its tooltip.
- */
+// Keep the copy suffix visible when the list truncates a long name.
 export function shortNameHtml(name: string): string {
   const [head, copy] = splitCopy(coreName(name));
   return `<span class="nm" title="${esc(name)}"><span class="cut">${esc(head)}</span>${copy ? `<span class="copy">${esc(copy)}</span>` : ''}</span>`;
 }
 
-/** An agent's whole name in a list (the units list's selected row), free to break after a separator. */
 export function wholeNameHtml(name: string): string {
   return `<span class="nm whole">${namePieces(name).map(esc).join('<wbr>')}</span>`;
 }
@@ -69,13 +66,10 @@ export const nodeStateOf = (s: string) => ({ label: s, c: pal().nodeState[s] ?? 
 
 export const channelColor = (state: string) => pal().channel[state] ?? pal().statusOther;
 
-/** How to word the host of the computer `nodeId` (hosts.ts). */
 export const hostOf = (nodeId: string | null | undefined): HostLook => hostLook(nodeId ? store.allNodes.get(nodeId)?.host : null);
 
 export interface LinkLook { name: string; label: string; icon: string; href: string; host: string }
 
-// What a link opens, by the name its computer gives it, in menu order; other names follow, shown as
-// written. `web` opens the agent where it runs, so its host words it (hosts.ts).
 const LINK_NAMES: Record<string, { label: string; icon: string }> = {
   web: { label: 'Web', icon: '▣' },
   terminal: { label: 'Terminal', icon: '❯' },
@@ -257,7 +251,7 @@ export function describe(e: RostrEvent): Described {
     case 'schedule_created':
       return { icon: '◷', c: ev.info, who: str(d.name) ?? 'schedule', what: 'schedule registered', quiet: true };
     case 'schedule_changed': {
-      const fields = Array.isArray(d.fields) ? d.fields.filter((field): field is string => typeof field === 'string') : [];
+      const fields = strings(d.fields);
       return { icon: '◷', c: ev.info, who: str(d.name) ?? 'schedule', what: `schedule updated${fields.length ? ` · ${esc(fields.join(', '))}` : ''}`, quiet: true };
     }
     case 'agent_retired':
