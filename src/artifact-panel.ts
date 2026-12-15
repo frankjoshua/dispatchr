@@ -1,7 +1,7 @@
 import type { Agent, Artifact } from './types';
 import type { Tab } from './tabs';
 import { artifactList, artifactView, newestFirst } from './artifacts';
-import { node, setText } from './dom';
+import { focusedWithin, node, placeChild, restoreFocus, setText } from './dom';
 import './artifact-panel.css';
 
 export interface ArtifactPanel {
@@ -9,17 +9,6 @@ export interface ArtifactPanel {
   open(agent: Agent, at: { x: number; y: number }): void;
   update(agent: Agent | undefined): void;
   close(): void;
-}
-
-interface ArtifactRow {
-  element: HTMLLIElement;
-  artifact: Artifact;
-  metadataJson: string;
-  link: HTMLAnchorElement;
-  title: HTMLElement;
-  host: HTMLElement;
-  url: HTMLElement;
-  metadata: HTMLElement;
 }
 
 let panelSequence = 0;
@@ -59,7 +48,9 @@ export function mountArtifactPanel(
   let agentId: string | null = null;
   let at = { x: 0, y: 0 };
   let returnFocus: HTMLElement | null = null;
+  type ArtifactRow = ReturnType<typeof createRow>;
   let rows: ArtifactRow[] = [];
+  const focusClose = () => closeButton.focus({ preventScroll: true });
 
   function position() {
     if (panel.hidden) return;
@@ -87,15 +78,15 @@ export function mountArtifactPanel(
     returnFocus = null;
   }
 
-  function createRow(artifact: Artifact): ArtifactRow {
+  function createRow(artifact: Artifact, metadataJson: string) {
+    const view = artifactView(artifact);
     const element = node('li', 'artifact-panel-item');
     const link = node('a', 'artifact-panel-link');
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    const title = node('strong');
-    const host = node('span', 'artifact-panel-host');
-    const url = node('span', 'artifact-panel-url');
-    link.append(title, host, url);
+    link.href = view.url;
+    const title = node('strong', '', view.title);
+    link.append(title, node('span', 'artifact-panel-host', view.host), node('span', 'artifact-panel-url', view.url));
 
     const actions = node('div', 'artifact-panel-actions');
     const open = node('button', '', 'Open');
@@ -105,10 +96,10 @@ export function mountArtifactPanel(
     actions.append(open, newTab);
 
     const details = node('details');
-    const metadata = node('pre');
+    const metadata = node('pre', '', metadataJson);
     details.append(node('summary', '', 'Details'), metadata);
     element.append(link, actions, details);
-    const row: ArtifactRow = { element, artifact, metadataJson: '', link, title, host, url, metadata };
+    const row = { element, artifact, metadataJson, title, metadata };
     const invoke = (tab: Tab) => {
       if (agentId !== null) onOpen(agentId, row.artifact, tab);
     };
@@ -125,8 +116,7 @@ export function mountArtifactPanel(
   function render(agent: Agent) {
     const artifacts = newestFirst(artifactList(agent.artifacts));
     const scrollTop = body.scrollTop;
-    const focused = document.activeElement;
-    const hadFocus = focused instanceof HTMLElement && panel.contains(focused);
+    const focused = focusedWithin(panel);
     setText(name, agent.name);
     setText(count, ` · ${artifacts.length} ${artifacts.length === 1 ? 'artifact' : 'artifacts'}`);
 
@@ -137,35 +127,23 @@ export function mountArtifactPanel(
       if (matches) matches.push(row);
       else available.set(row.artifact.url, [row]);
     }
-    const next: ArtifactRow[] = [];
-    for (const artifact of artifacts) {
-      const row = available.get(artifact.url)?.shift() ?? createRow(artifact);
+    rows = artifacts.map((artifact, index) => {
       const metadataJson = JSON.stringify(artifact.metadata, null, 2);
-      const changed = row.link.getAttribute('href') !== artifact.url || row.metadataJson !== metadataJson;
+      const row = available.get(artifact.url)?.shift() ?? createRow(artifact, metadataJson);
       row.artifact = artifact;
-      if (changed) {
-        const view = artifactView(artifact);
-        if (row.link.getAttribute('href') !== view.url) row.link.href = view.url;
-        setText(row.title, view.title);
-        setText(row.host, view.host);
-        setText(row.url, view.url);
-        if (row.metadataJson !== metadataJson) row.metadata.textContent = metadataJson;
-        row.metadataJson = metadataJson;
+      if (row.metadataJson !== metadataJson) {
+        setText(row.title, artifactView(artifact).title);
+        row.metadata.textContent = row.metadataJson = metadataJson;
       }
-      next.push(row);
-      const current = list.children.item(next.length - 1);
-      if (current !== row.element) list.insertBefore(row.element, current);
-    }
+      placeChild(list, row.element, index);
+      return row;
+    });
     for (const matches of available.values()) {
       for (const row of matches) row.element.remove();
     }
-    rows = next;
     list.hidden = artifacts.length === 0;
     empty.hidden = artifacts.length !== 0;
-    if (hadFocus && document.activeElement !== focused) {
-      if (focused.isConnected) focused.focus({ preventScroll: true });
-      else closeButton.focus({ preventScroll: true });
-    }
+    restoreFocus(focused, focusClose);
     body.scrollTop = scrollTop;
     position();
   }
@@ -211,7 +189,7 @@ export function mountArtifactPanel(
       const wasHidden = panel.hidden;
       panel.hidden = false;
       render(agent);
-      if (wasHidden || changedAgent) closeButton.focus({ preventScroll: true });
+      if (wasHidden || changedAgent) focusClose();
     },
     update(agent) {
       if (agentId === null) return;

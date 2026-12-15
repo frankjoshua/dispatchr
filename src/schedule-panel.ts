@@ -1,7 +1,7 @@
 import type { Schedule, ScheduleLocation } from './schedule-types';
 import type { ScheduleState } from './schedule-store';
-import { classifySchedule, groupSchedules, scheduleCountdown, type ScheduleClassification } from './schedule-rules';
-import { node, setText, trackPress } from './dom';
+import { classifySchedule, groupSchedules, scheduleCountdown } from './schedule-rules';
+import { focusedWithin, node, placeChild, restoreFocus, setText, trackPress } from './dom';
 import './schedule-panel.css';
 
 export interface UpcomingInput {
@@ -17,25 +17,9 @@ export interface UpcomingPanel {
   setAgent(id: string | null): void;
 }
 
-interface ScheduleRow {
-  element: HTMLLIElement;
-  schedule: Schedule;
-  name: HTMLElement;
-  space: HTMLElement;
-  status: HTMLElement;
-  purpose: HTMLElement;
-  source: HTMLElement;
-  targets: HTMLElement;
-  targetControls: Map<string, HTMLElement>;
-  noTargets: HTMLElement;
-  hiddenTargets: HTMLElement;
-  nextLabel: HTMLElement;
-  time: HTMLTimeElement;
-  countdown: HTMLElement;
-  freshness: HTMLElement;
-  running: HTMLElement;
-  info: HTMLElement;
-}
+const statusLabels = {
+  upcoming: 'Upcoming', due: 'Awaiting update', unconfirmed: 'Next run unconfirmed', paused: 'Paused',
+};
 
 const timeFormat: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: 'short', day: 'numeric',
@@ -84,11 +68,12 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
 
   let input: UpcomingInput | null = null;
   let agentId: string | null = null;
+  type ScheduleRow = ReturnType<typeof createRow>;
   const rows = new Map<string, ScheduleRow>();
   let queuedUpdate = false;
   const pressed = trackPress(el, () => refresh(queuedUpdate));
 
-  function createRow(schedule: Schedule): ScheduleRow {
+  function createRow(schedule: Schedule) {
     const element = node('li', 'schedule-row');
     const title = node('div', 'schedule-row-title');
     const name = node('h3');
@@ -113,7 +98,7 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     details.append(node('summary', '', 'Schedule details'), freshness, running, info);
     element.append(title, space, purpose, next, targetsLabel, targets, noTargets, hiddenTargets, source, details);
     return {
-      element, schedule, name, space, status, purpose, source, targets, targetControls: new Map(),
+      element, schedule, name, space, status, purpose, source, targets, targetControls: new Map<string, HTMLElement>(),
       noTargets, hiddenTargets, nextLabel, time, countdown, freshness, running, info,
     };
   }
@@ -126,38 +111,34 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     row.purpose.hidden = schedule.definition.summary === '';
     const location = locationText(schedule.source.location);
     setText(row.source, `Source: ${schedule.source.kind} · Definition location: ${location}`);
-    const visible = schedule.agents.filter((agent) => schedule.execution.agent_ids.includes(agent.id));
     const ids = new Set<string>();
-    for (let index = 0; index < visible.length; index++) {
-      const agent = visible[index];
-      ids.add(agent.id);
-      const navigable = !agent.retired && current.navigableAgents.has(agent.id);
-      let control = row.targetControls.get(agent.id);
+    let index = 0;
+    for (const { id, retired, name, space_slug } of schedule.agents) {
+      if (!schedule.execution.agent_ids.includes(id)) continue;
+      ids.add(id);
+      const navigable = !retired && current.navigableAgents.has(id);
+      let control = row.targetControls.get(id);
       if (!control || (control instanceof HTMLButtonElement) !== navigable) {
         const element = node(navigable ? 'button' : 'span', 'schedule-target');
         if (navigable) {
           element.addEventListener('click', () => {
-            if (input?.navigableAgents.has(agent.id) && !row.schedule.agents.find((target) => target.id === agent.id)?.retired) {
-              onAgent(agent.id);
-            }
+            if (input?.navigableAgents.has(id) && !row.schedule.agents.find((target) => target.id === id)?.retired) onAgent(id);
           });
         }
         control?.replaceWith(element);
         control = element;
-        row.targetControls.set(agent.id, control);
+        row.targetControls.set(id, control);
       }
-      const label = `${agent.name} · ${agent.space_slug}${agent.retired ? ' · retired' : ''}`;
-      setText(control, label);
-      if (navigable) control.setAttribute('aria-label', `Show ${agent.name} on the map`);
-      const at = row.targets.children.item(index);
-      if (at !== control) row.targets.insertBefore(control, at);
+      setText(control, `${name} · ${space_slug}${retired ? ' · retired' : ''}`);
+      if (navigable) control.setAttribute('aria-label', `Show ${name} on the map`);
+      placeChild(row.targets, control, index++);
     }
     for (const [id, control] of row.targetControls) {
       if (ids.has(id)) continue;
       control.remove();
       row.targetControls.delete(id);
     }
-    row.noTargets.hidden = visible.length > 0;
+    row.noTargets.hidden = ids.size > 0;
     setText(row.noTargets, schedule.hidden_agent_count > 0 ? 'No visible target agents' : 'No target agents');
     row.hiddenTargets.hidden = schedule.hidden_agent_count === 0;
     setText(row.hiddenTargets, `${schedule.hidden_agent_count} hidden target ${schedule.hidden_agent_count === 1 ? 'association' : 'associations'}`);
@@ -191,23 +172,20 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     setText(row.info, lines.join('\n'));
   }
 
-  function updateClock(row: ScheduleRow, evidence: ScheduleClassification, now: number): void {
-    const labels = {
-      running: `Running · ${evidence.runningCount}`,
-      upcoming: 'Upcoming', due: 'Awaiting update', unconfirmed: 'Next run unconfirmed', paused: 'Paused',
-    };
-    setText(row.status, labels[evidence.kind]);
-    row.status.dataset.kind = evidence.kind;
-    setText(row.nextLabel, evidence.kind === 'paused' ? 'Last reported next run'
-      : evidence.nextState === 'unconfirmed' ? 'Next run unconfirmed · last reported time' : 'Next run');
-    setText(row.countdown, evidence.kind === 'paused' ? 'Native source disabled'
-      : evidence.nextState === 'unconfirmed' ? 'Awaiting fresh source evidence'
-      : evidence.nextRunAt === null ? 'Not reported' : scheduleCountdown(evidence.nextRunAt, now));
-    setText(row.freshness, `Observation freshness: ${evidence.freshness}`);
+  function updateClock(row: ScheduleRow, schedule: Schedule, now: number): void {
+    const { kind, nextState, nextRunAt, runningCount, freshness } = classifySchedule(schedule, now);
+    setText(row.status, kind === 'running' ? `Running · ${runningCount}` : statusLabels[kind]);
+    row.status.dataset.kind = kind;
+    setText(row.nextLabel, kind === 'paused' ? 'Last reported next run'
+      : nextState === 'unconfirmed' ? 'Next run unconfirmed · last reported time' : 'Next run');
+    setText(row.countdown, kind === 'paused' ? 'Native source disabled'
+      : nextState === 'unconfirmed' ? 'Awaiting fresh source evidence'
+      : nextRunAt === null ? 'Not reported' : scheduleCountdown(nextRunAt, now));
+    setText(row.freshness, `Observation freshness: ${freshness}`);
     const count = row.schedule.observation?.running_count;
-    setText(row.running, count === null || count === undefined ? 'Running count: Unknown'
-      : evidence.freshness === 'fresh' ? `Running count: ${count}`
-      : `Last reported running count: ${count} (${evidence.freshness}; not current evidence)`);
+    setText(row.running, count == null ? 'Running count: Unknown'
+      : freshness === 'fresh' ? `Running count: ${count}`
+      : `Last reported running count: ${count} (${freshness}; not current evidence)`);
   }
 
   function refresh(dataChanged: boolean): void {
@@ -216,8 +194,7 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     queuedUpdate = false;
     const current = input;
     const scrollTop = el.scrollTop;
-    const focused = document.activeElement;
-    const hadFocus = focused instanceof HTMLElement && el.contains(focused);
+    const focused = focusedWithin(el);
     filter.hidden = agentId === null;
     const name = agentId === null ? null : targetName(current.schedules, agentId);
     setText(filterLabel, name ? `Schedules targeting ${name}` : 'Schedules targeting the selected agent');
@@ -234,16 +211,13 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
       for (let index = 0; index < schedules.length; index++) {
         const schedule = schedules[index];
         present.add(schedule.id);
-        let row = rows.get(schedule.id);
-        if (!row) {
-          row = createRow(schedule);
-          rows.set(schedule.id, row);
-          updateData(row, schedule, current);
-        } else if (dataChanged) updateData(row, schedule, current);
-        updateClock(row, classifySchedule(schedule, now), now);
-        const at = destination.children.item(index);
-        if (at !== row.element) destination.insertBefore(row.element, at);
-        if (destination === pausedList && hadFocus && row.element.contains(focused)) paused.open = true;
+        const previous = rows.get(schedule.id);
+        const row = previous ?? createRow(schedule);
+        if (!previous) rows.set(schedule.id, row);
+        if (!previous || dataChanged) updateData(row, schedule, current);
+        updateClock(row, schedule, now);
+        placeChild(destination, row.element, index);
+        if (destination === pausedList && focused && row.element.contains(focused)) paused.open = true;
       }
     }
     for (const [id, row] of rows) {
@@ -260,10 +234,7 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     }
     notice.hidden = message === '';
     setText(notice, message);
-    if (hadFocus && document.activeElement !== focused) {
-      if (focused.isConnected) focused.focus({ preventScroll: true });
-      else focusHeading();
-    }
+    restoreFocus(focused, focusHeading);
     el.scrollTop = scrollTop;
   }
 

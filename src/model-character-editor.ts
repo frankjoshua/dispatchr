@@ -1,6 +1,7 @@
 import './model-character-editor.css';
 import { CHARACTERS, MAX_CHARACTER_RULES, MAX_PATTERN_LENGTH, MODEL_PRESETS, parseCharacterRules, type CharacterRule } from './inference';
 import { characterSettings, onCharacterStorageChange, reloadCharacterSettings, setCharacterRules } from './character-settings';
+import { focusedWithin } from './dom';
 import { esc } from './format';
 import { portraitArt } from './painters';
 import { spriteUrl } from './sprites';
@@ -19,8 +20,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   let rows: Row[] = [];
   let nextKey = 0;
   let initialized = false;
-  let dirty = false;
-  let localOnly = false;
+  let keepDraft = false; // Unsaved edits or applied only in this tab.
   let conflict = false;
   let observedHtml = '';
 
@@ -70,8 +70,8 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       `<div>${thumbnail(entry.kind)}<span><b>${esc(entry.label)}</b><small>${esc(entry.appearance)}</small></span></div>`).join('');
   }
 
-  function updatePreview(row: Row) {
-    const preview = rulesEl.querySelector<HTMLElement>(`[data-row="${row.key}"] [data-preview]`);
+  function updatePreview(row: Row, index: number) {
+    const preview = rulesEl.children[index]?.querySelector<HTMLElement>('[data-preview]');
     if (!preview) return;
     preview.innerHTML = row.character === 'runtime'
       ? '<span class="character-runtime">Runtime<br>kind</span>' : thumbnail(row.character);
@@ -86,9 +86,8 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   }
 
   function renderRows(focusKey?: number) {
-    const active = document.activeElement;
-    const focused = active instanceof HTMLElement && rulesEl.contains(active) ? active : null;
-    const oldKey = focused?.closest<HTMLElement>('[data-row]')?.dataset.row;
+    const focused = focusedWithin(rulesEl);
+    const key = focusKey ?? focused?.closest<HTMLElement>('[data-row]')?.dataset.row;
     const field = focused?.dataset.field ?? focused?.dataset.action;
     const selection = focused instanceof HTMLInputElement ? [focused.selectionStart, focused.selectionEnd] : null;
     rulesEl.innerHTML = rows.map((row, index) => `
@@ -104,17 +103,15 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
           <button type="button" data-action="down" aria-label="Move rule ${index + 1} down"${index + 1 < rows.length ? '' : ' disabled'}>↓</button>
           <button type="button" data-action="remove" aria-label="Remove rule ${index + 1}">Remove</button></div>
       </div>`).join('') || '<p class="character-note">No custom rules. Built-in defaults are active.</p>';
-    for (const row of rows) updatePreview(row);
+    rows.forEach(updatePreview);
     updateAddButtons();
-    const key = focusKey ?? (oldKey === undefined ? undefined : Number(oldKey));
-    if (key !== undefined) {
-      const row = rulesEl.querySelector<HTMLElement>(`[data-row="${key}"]`);
-      const target = row?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(focusKey === undefined && field
-        ? `[data-field="${field}"], [data-action="${field}"]:not(:disabled)` : '[data-field="pattern"]')
-        ?? row?.querySelector<HTMLInputElement>('[data-field="pattern"]');
-      target?.focus();
-      if (target instanceof HTMLInputElement && selection && focusKey === undefined) target.setSelectionRange(selection[0], selection[1]);
-    }
+    if (key === undefined) return;
+    const row = rulesEl.querySelector(`[data-row="${key}"]`);
+    const previous = focusKey === undefined && field
+      ? row?.querySelector<HTMLElement>(`[data-field="${field}"], [data-action="${field}"]:not(:disabled)`) : null;
+    const target = previous ?? row?.querySelector<HTMLInputElement>('[data-field="pattern"]');
+    target?.focus();
+    if (target instanceof HTMLInputElement && selection && focusKey === undefined) target.setSelectionRange(selection[0], selection[1]);
   }
 
   function renderObserved() {
@@ -126,8 +123,10 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     // Updating options must not lose a chosen ID, even when its agent disappears mid-edit.
     const selected = observed.value;
     if (selected) ids.add(selected);
-    const html = '<option value="">Choose a reported model…</option>' + [...ids].sort().map((id) =>
-      `<option value="${esc(id)}">${esc(id)}</option>`).join('');
+    const html = '<option value="">Choose a reported model…</option>' + [...ids].sort().map((id) => {
+      const label = esc(id);
+      return `<option value="${label}">${label}</option>`;
+    }).join('');
     if (html !== observedHtml) {
       observed.innerHTML = observedHtml = html;
       observed.value = selected;
@@ -139,7 +138,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   }
 
   function markDirty() {
-    dirty = true;
+    keepDraft = true;
     if (!conflict) setStatus('Unsaved draft. Save and apply to change the map and portraits.');
   }
 
@@ -149,10 +148,9 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       return;
     }
     const parsed = parseCharacterRules(rows);
-    for (const row of rows) {
-      const input = rulesEl.querySelector<HTMLInputElement>(`[data-row="${row.key}"] [data-field="pattern"]`);
-      input?.setAttribute('aria-invalid', String(!parsed && !parseCharacterRules([row])));
-    }
+    rulesEl.querySelectorAll('[data-field="pattern"]').forEach((input, index) => {
+      input.setAttribute('aria-invalid', String(!parsed && !parseCharacterRules([rows[index]])));
+    });
     if (!parsed) {
       setStatus('Not applied: finish or remove empty or invalid model patterns.', true);
       rulesEl.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
@@ -165,12 +163,16 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       if (reloadCharacterSettings()) onChange();
       return;
     }
-    dirty = false;
-    localOnly = result === 'unavailable';
+    keepDraft = result === 'unavailable';
     setStatus(result === 'saved'
       ? `${reset ? 'Defaults restored' : 'Characters applied'} and saved in this browser only.`
-      : 'Applied in this tab only: browser storage is unavailable or full. These changes will not survive a reload.', localOnly);
+      : 'Applied in this tab only: browser storage is unavailable or full. These changes will not survive a reload.', keepDraft);
     onChange();
+  }
+
+  function loadRows() {
+    rows = characterSettings.rules.map((rule) => ({ ...rule, key: nextKey++ }));
+    initialized = true;
   }
 
   function reload() {
@@ -178,9 +180,8 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       setStatus('Could not read valid saved rules from browser storage. Your draft and current characters are unchanged.', true);
       return;
     }
-    rows = characterSettings.rules.map((rule) => ({ ...rule, key: nextKey++ }));
-    initialized = true;
-    dirty = localOnly = conflict = false;
+    loadRows();
+    keepDraft = conflict = false;
     renderRows();
     setStatus('Saved rules reloaded. Custom rules are stored in this browser only.');
     onChange();
@@ -204,10 +205,11 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     const target = event.target;
     if (!(target instanceof HTMLSelectElement)) return;
     if (target === observed) { renderObserved(); return; }
-    const row = rows[rowIndex(target)];
+    const index = rowIndex(target);
+    const row = rows[index];
     if (!row || target.dataset.field !== 'character') return;
     row.character = target.value as CharacterRule['character'];
-    updatePreview(row);
+    updatePreview(row, index);
     markDirty();
   });
   dialog.addEventListener('click', (event) => {
@@ -220,7 +222,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     if (action === 'reset') {
       if (conflict) { setStatus('Reload saved rules before resetting defaults; another tab changed these rules.', true); return; }
       rows = [];
-      dirty = true;
+      keepDraft = true;
       renderRows();
       apply(true);
       return;
@@ -254,10 +256,9 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
 
   function open() {
     if (dialog.open) return;
-    if (!initialized || (!dirty && !localOnly && !conflict)) {
+    if (!initialized || (!keepDraft && !conflict)) {
       const loaded = reloadCharacterSettings();
-      rows = characterSettings.rules.map((rule) => ({ ...rule, key: nextKey++ }));
-      initialized = true;
+      loadRows();
       setStatus(loaded ? 'Custom rules are saved in this browser only.' : 'Browser storage could not be read. Changes can still apply in this tab.', !loaded);
       onChange();
     }
@@ -274,7 +275,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     // Apply the other tab's effective choices immediately, but never replace an open/unsaved draft.
     const loaded = reloadCharacterSettings();
     if (loaded) onChange();
-    if (dialog.open || dirty || localOnly) {
+    if (dialog.open || keepDraft) {
       conflict = true;
       setStatus(loaded
         ? 'Rules changed in another tab and are now shown on the map. Your draft is kept; reload saved rules before applying.'
@@ -287,7 +288,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   theme.onChange(() => {
     if (!dialog.open) return;
     renderArt();
-    for (const row of rows) updatePreview(row);
+    rows.forEach(updatePreview);
   });
   return { open, close };
 }
