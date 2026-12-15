@@ -33,7 +33,7 @@ coding agents (Claude Code, Codex, Pi, omp) on one or more computers: in
 is doing; dispatchr reads all of it through rostr's REST API and event stream and draws it. It never
 talks to herdr, T3 Code or the agents itself.
 
-Status: v0, observe only. Nothing in it can change anything: it only sends `GET`.
+Status: v0. dispatchr observes agents and schedules. Its only write is to your own dispatchr settings.
 
 ## Run it
 
@@ -55,8 +55,8 @@ Two ways to reach rostr, never both:
 - **Through a token:** Leave `VITE_ROSTR_URL` blank and set `ROSTR_URL` to the full rostr URL as seen
   from the machine running `npm run dev`. Set `ROSTR_TOKEN` to a bearer token from that server;
   a viewer token is enough. The dev server proxies `GET /v1/*` with that token, so no CORS setting
-  is needed and everyone using dispatchr sees what the token sees. `/v1/stream` to an `https` rostr
-  goes over HTTP/2 (see [API-GAPS.md](API-GAPS.md) §4).
+  is needed and everyone using dispatchr sees what the token sees. The proxy rejects writes, so
+  preferences stay in the browser. rostr disables buffering on `/v1/stream`.
 
 To open it from other devices on a tailnet, put the dev server behind `tailscale serve`
 (`tailscale serve --bg --https=<port> http://127.0.0.1:5180`), add the machine's tailnet name to
@@ -119,8 +119,9 @@ In short:
   Cubicles also shows effort through posture and a desk block.
 - **Service markers.** The letter on a name plate or units-list row identifies the AI service,
   independently of the character. **Filter → Services** and **Spend → By Service** use the same grouping.
-- **Yours.** Your browser remembers the theme, dimming, packing, sleepers, space/service/tag filters,
-  badge rules, model-character assignments and working loop.
+- **Yours.** In direct mode your theme, display options, filters, folds, badge rules, character
+  assignments and working loop follow your rostr identity. The demo and token proxy use browser
+  storage only. See [Settings](docs/guide.md) for migration and conflict handling.
 
 ### Keys
 
@@ -138,11 +139,12 @@ In short:
 
 Data → game rules → engine → presentation and panels. Rules never draw; the engine never fetches.
 
-- **Data:** `src/api.ts` (GET calls, SSE over fetch) · `src/store.ts` (snapshot, event log, live
+- **Data:** `src/api.ts` and `src/http.ts` (REST, SSE over fetch) · `src/events.ts` (wire event guards) ·
+  `src/store.ts` (snapshot, event log, live
   stream) · `src/usage.ts` (current-session spend, live deltas) · `src/schedule-store.ts` and
   `src/schedule-types.ts` (schedule inventory) · `src/types.ts`, `src/data.ts` (API shapes and guards) ·
-  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts`, `src/loop-state.ts` and `src/storage.ts`
-  (browser preferences).
+  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts`, `src/loop-state.ts` (viewer choices) ·
+  `src/preferences.ts`, `src/preference-api.ts`, `src/storage.ts` (sync and local cache).
 - **Game rules** (pure, unit-tested): `src/presence.ts` and `src/recency.ts` (packing, sleep, light,
   ordering) · `src/runs.ts` and `src/stack.ts` (a run's working time and the height it gives) ·
   `src/teams.ts` (team nesting) · `src/badges.ts` (badge rules) · `src/attention.ts` and `src/loop.ts`
@@ -169,9 +171,9 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 ## Contract with rostr
 
 - API: rostr's `openapi.yaml` (also served by every rostr server at `GET /openapi.yaml`). dispatchr
-  uses only `GET /v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/events`,
-  `/v1/usage`, `/v1/schedules` and `/v1/stream` (log events and `usage` frames). What it needs and the
-  API lacks is in [API-GAPS.md](API-GAPS.md).
+  reads `/v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/events`, `/v1/usage`, `/v1/schedules`
+  and `/v1/stream`. It uses `GET` and `PUT /v1/me/preferences/dispatchr` for personal settings.
+  Use rostr `0bf41df` or newer; see [API-GAPS.md](API-GAPS.md).
 - Auth: the viewer's own Tailscale identity at rostr's tailnet address (direct mode), or a bearer
   token the dev server adds (proxy mode). `GET /v1/me` says which.
 

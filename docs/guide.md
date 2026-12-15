@@ -48,8 +48,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   model name, with `/` the whole provider-qualified ID. The first custom match wins; move rules up
   or down to change priority. **Runtime fallback** overrides a model preset with the runtime's
   character. **Reset to defaults** removes custom rules. Drafts do not change the map until applied.
-  Choices are stored in this browser only; storage failure is reported as applying in this tab only.
-  Another tab's saved change updates the map without replacing an open draft; **Reload saved rules**
+  A change saved elsewhere updates the map without replacing an open draft; **Reload saved rules**
   resolves the conflict before another save. Unknown model observations remain unknown in Show info.
 - **Cubicles effort.** The chosen character keeps the same model identity at every effort tier.
 
@@ -98,7 +97,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   still finds them), and rows dim with recency like the map's places. Each section ends with its
   **quiet** agents (at the map's dimmest: outside the most recent third) folded under "▸ N quiet"; a
   team counts as quiet when all its members are, and blocked or selected agents never fold. Every space
-  and team folds with ▾/▸ on its header; both are remembered per browser. It navigates the map: a space
+  and team folds with ▾/▸ on its header; both are remembered in Settings. It navigates the map: a space
   or team name frames it, a tap on an agent selects it at once and then flies there, and a double tap
   opens its web link (Shift: its own tab). On a phone each switches to the map first. Double taps
   allow 500 ms between clicks; a single units-list tap waits that window before flying so it can
@@ -186,11 +185,12 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   selection it can reach the sole waiting agent. The count, enabled state and tooltip use these same
   candidates. **×** or middle-click explicitly hides an agent until you visit it again, in either mode.
   A chip tap or navigation step opens its web link and flies there; badge buttons open what they
-  count instead. Fit frames above the bar. The mode, preferred order and dismissals are remembered
-  per browser (API-GAPS.md #7); agents that no longer exist leave the order.
+  count instead. Fit frames above the bar. Settings remember the mode, preferred order and
+  dismissals; agents that no longer exist leave the order.
 - **Spend** lives in the panels, not the skyline. Advisor, subagent and helper usage count toward the
-  agent that ran them. The current session is the one rostr recorded for the agent, else the session
-  with the newest usage hour. Live usage ticks the top-bar counter (total and last five minutes).
+  agent that ran them. Only usage matching the agent and rostr's **current session** counts.
+  The saved **resume** reference can be different. Without a current session, dispatchr does not
+  infer spend from older sessions. Live usage ticks the top-bar counter (total and last five minutes).
   The unit card splits the session by role and model and charts the last 24 hours. **Spend** lists
   agents by role and totals by model. **By Service** groups each agent's session under its current
   service marker, not a history of providers or a quota balance. Agents without a marker have no
@@ -240,11 +240,9 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   agent is a loud marker over a quiet place; **notice** always shows, **quiet** shows from zoom 0.75 or when
   the agent is looked at. The first matching rule wins; tokens without a rule show only in the agent's
   card. The editor lists the tokens your agents carry (a tap adds a rule), offers presets (merge
-  requests), and shares rules as JSON. Token rules are kept per browser and site address; none ship by
-  default. The editor reports whether a change was saved. Invalid drafts and failed storage writes
-  leave saved rules intact; an edit in another tab prompts **Reload saved rules** rather than
-  overwriting it. Artifact and schedule changes save independently of token rules. Export the JSON
-  before changing browsers or clearing site data: settings do not yet sync through rostr (API-GAPS.md #7).
+  requests), and shares rules as JSON. No token rules ship by default. Invalid drafts leave saved
+  rules intact; an edit elsewhere prompts **Reload saved rules** rather than overwriting it.
+  Artifact and schedule changes save independently of token rules.
   Agents in one herdr workspace all carry its tokens: on the map those show once, on the oldest of
   them; each pane's own tokens stay on its agent. `tokens_changed` events update badges at once and
   show in the event log as quiet lines.
@@ -272,12 +270,12 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   on an agent's place and units-list row opens Upcoming filtered to its associations; **Show all
   agents** or the Upcoming tab restores the global list. In ⚙ → Badges… → Schedules, choose quiet
   (only up close, at the same zoom as other quiet badges), notice (always shown), alarm, icon, colour,
-  display or hide. Choices are remembered per browser; quiet only changes map visibility, not access
+  display or hide. Quiet only changes map visibility, not access
   through the units list, menu, card or Upcoming. Alarms prevent packing without making the agent
   active. Counts include paused associations, never imply agent activity, and a schedule may target
   multiple agents or none. Target buttons select live
   agents and centre them on the map without opening their menu. Space filters apply to the schedule's owning space;
-  service and tag filters do not hide schedules. `schedule_created`/`schedule_changed`, reconnects and a
+  service and tag filters do not hide schedules. Schedule creation, changes and removal, reconnects and a
   slow poll refresh records. Access denial, older APIs and failed loads remain distinct from an empty
   inventory. dispatchr does not discover, configure or execute schedules; empty means none registered
   for this viewer, not that the computer has no timers or cron jobs.
@@ -288,12 +286,19 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   On a phone the slabs are joined by bridges. Drones and
   little cars move through the city, chickens and birds through the farm, whose light follows the
   viewer's clock (dusk glow, then night with fireflies and lit barns). The camera sweeps in on load.
-- **Filter (funnel beside ⚙)**, remembered per browser: choose spaces, AI services (Anthropic,
+- **Filter (funnel beside ⚙)**: choose spaces, AI services (Anthropic,
   OpenAI, Google, …) and agent tags to focus on. Active groups intersect. Whatever does not pass
   acts as if it did not exist: its units, districts and computers leave the map (no empty spaces or
   islands), and the units list, counts, spend, event log and map effects leave it out too. A pill on the
   map says what is filtered, with ✕ to clear it.
-- **Settings (⚙ in the top bar)**, remembered per browser: the theme; *where agents run, on the map* (off by
+- **Settings (⚙ in the top bar)** shows whether your preferences have synced. In direct mode they
+  belong to your rostr account, even with viewer access. Your first connection imports browser
+  choices only where rostr has no saved value. The browser caches preferences and pending edits;
+  reconnecting or returning to the tab checks for changes. Independent edits merge. If two devices
+  change the same choice, the saved value wins and Settings shows a notice. An ordered rule list
+  or working loop is one choice. A document over 64 KiB cannot sync. In the demo and through the
+  shared-token dev proxy, preferences stay in the browser.
+  Options: the theme; *where agents run, on the map* (off by
   default: each agent's pane or thread under its name plate); *service marker on plates and list* (on
   by default);
   *dim agents that have been quiet longest* (on; see Recency); *pack away agents quiet for

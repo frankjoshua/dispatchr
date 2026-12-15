@@ -42,7 +42,7 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   GPT/Codex. Unrecognized models get a stable character by tier or family. More than one model
   can share a character. Each character has matching art in all four themes.
   **Settings → Model characters…** overrides these defaults with ordered model-name or wildcard
-  rules, saved in this browser. Unreported models keep their runtime character; choosing a graphic
+  rules in your preferences. Unreported models keep their runtime character; choosing a graphic
   does not change the model or its reported evidence.
 - **Service marker** — the coloured single-letter marker on name plates and roster rows (`A`
   Anthropic, `O` OpenAI, `G` Google including T3's Antigravity profiles, `R` OpenRouter, …).

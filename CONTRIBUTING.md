@@ -23,9 +23,9 @@ npm run build:demo       # type-checks, then builds the static demo
 
 ## What dispatchr is
 
-- **A pure rostr client, view only.** Live mode uses rostr's REST API and `GET /v1/stream`. The offline
-  demo feeds fictional records through the same source interfaces. Neither talks to herdr, the
-  agents or Buzz.
+- **A pure rostr client.** The only write allowed is the viewer's own dispatchr preferences.
+  Test it against a throwaway rostr, never a live account. The offline demo feeds fictional
+  records through the same source interfaces. Neither mode talks to herdr, the agents or Buzz.
 - **What the API lacks goes in [API-GAPS.md](API-GAPS.md)** (what, why, the shape wanted) as a
   proposal for rostr, with the workaround used here until rostr ships it.
 - **Game mechanics are derived, never invented.** Height, light, sleep, badges and the working loop

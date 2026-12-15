@@ -7,8 +7,12 @@ Security tab (GitHub private vulnerability reporting). You should hear back with
 
 ## What dispatchr handles
 
-dispatchr is a static site that reads a rostr server from the browser. It is view only: it sends
-nothing but `GET`.
+dispatchr is a static site that reads rostr from the browser. It cannot operate agents or schedules.
+Its only write is `PUT /v1/me/preferences/dispatchr` in direct mode.
+
+- **Preferences.** Even viewers can save their own choices. All credentials for a principal share
+  one revisioned document. The browser caches it by server and principal. Only dispatchr settings
+  migrate, not arbitrary browser data. The shared-token development proxy rejects non-GET requests.
 
 - **Tokens.** In proxy mode (`ROSTR_URL` + `ROSTR_TOKEN`) the dev server adds the token to the
   requests it forwards; it is never part of the browser bundle or a production build. In direct mode
