@@ -1,38 +1,22 @@
 import { kindOf, rgba } from './format';
 import type { Painter, Paint, UnitLook } from './painters';
-import { drawDeck, hash, SLAB } from './drawing';
+import {
+  corners, dot, down, drawDeck, hash, localHour, nightAt, outline, oval, panel, post, prop,
+  rails, shadow, SLAB, spaceSign, teamSign, tileJoints, tint,
+} from './drawing';
 import { SHADE, aspect, sprite, stand } from './sprites';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
 import { boxOutline, columnOutline, type Iso, type Pt } from './shapes';
 import { CHARACTERS, characterIdFor } from './inference';
-
-// The lab theme's painter: a clean research building. Each computer is a lab floor with a bioreactor
-// at its heart, each space a glass-walled wing, each team a taped-off bay, each agent an instrument
-// column (the Stack: as tall as its current run has been working; lab modules stacked on a floor
-// mat, a still on top) run by a scientist. map.ts owns the camera, layout, labels and effects and
-// calls these for the parts that look different.
 
 const SCIENTIST_ART = Object.fromEntries(CHARACTERS.map(({ id }) => [id, {
   work: `l_sci_${id}`, rest: `l_sci_${id}_rest`, alarm: `l_sci_${id}_alarm`,
 }]));
 const TAU = Math.PI * 2;
 
-/** After hours (viewer's clock): 0 by day, up to 1 late at night, when the lab drops to its night lights. */
-function afterHours(now = new Date()): number {
-  const h = now.getHours() + now.getMinutes() / 60;
-  const ramp = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return h < 12 ? 1 - ramp(5.5, 7.5, h) : ramp(19, 22, h);
-}
-
-// ─── ground
-
-/** The building's lower level, under the floors: a pale blueprint grid drifting with the camera. */
 function background(p: Paint, W: number, H: number, camX: number, camY: number) {
   const { ctx } = p;
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#eef3f8');
-  g.addColorStop(1, '#cfdbe7');
-  ctx.fillStyle = g;
+  ctx.fillStyle = p.grad(0, H, '#eef3f8', '#cfdbe7');
   ctx.fillRect(0, 0, W, H);
   // A 2:1 grid like the floors', one path; it repeats every 96 px across and 48 down.
   const s = 48, ox = (((-camX * 0.08) % (s * 2)) - s * 2) % (s * 2), oy = (((-camY * 0.08) % s) - s) % s;
@@ -54,64 +38,47 @@ const WALL: Record<string, [string, string, string, string]> = {
   offline: ['#dcdfe3', '#b9bfc6', '#c3c8ce', '#9ea5ad'],
 };
 
-/** A lab floor: speckled vinyl in 1×1 tiles on top, white cladding with an instrument-blue band on the sides. */
 function slab(p: Paint, r: Rect, state: string) {
   const { ctx, iso, poly, grad } = p;
-  const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
-  const dn = (q: Pt, d = SLAB) => ({ x: q.x, y: q.y + d });
+  const top = corners(iso, r);
+  const [A, B, C, D] = top;
   const w = WALL[state] ?? WALL.offline;
-  // A tight shadow: the slab's own footprint, a few px below its base, showing only as a lip under the front edges.
-  poly([dn(A, SLAB + 4), dn(B, SLAB + 7), dn(C, SLAB + 9), dn(D, SLAB + 7)], 'rgba(40,70,110,.16)');
-  poly([D, C, dn(C), dn(D)], grad(D.y, C.y + SLAB, w[0], w[1]));
-  poly([C, B, dn(B), dn(C)], grad(B.y, C.y + SLAB, w[2], w[3]));
-  // The blue band and the dark plinth along both visible sides.
+  // Tight shadow: only a lip below the front edges.
+  poly([down(A, SLAB + 4), down(B, SLAB + 7), down(C, SLAB + 9), down(D, SLAB + 7)], 'rgba(40,70,110,.16)');
+  panel(p, D, C, 0, SLAB, grad(D.y, C.y + SLAB, w[0], w[1]));
+  panel(p, C, B, 0, SLAB, grad(B.y, C.y + SLAB, w[2], w[3]));
   const band = state === 'online' ? '#1a7fd0' : state === 'stale' ? '#c98a1a' : '#7d8794';
-  poly([dn(D, 12), dn(C, 12), dn(C, 18), dn(D, 18)], band);
-  poly([dn(C, 12), dn(B, 12), dn(B, 18), dn(C, 18)], rgba(band, 0.8));
-  poly([dn(D, SLAB - 5), dn(C, SLAB - 5), dn(C), dn(D)], '#5b6b7e');
-  poly([dn(C, SLAB - 5), dn(B, SLAB - 5), dn(B), dn(C)], '#475668');
-  poly([A, B, C, D], p.ground('l_floor', r.x0, r.y0, 2) ?? '#eef2f6');
-  if (state !== 'online') poly([A, B, C, D], state === 'stale' ? 'rgba(230,200,120,.22)' : 'rgba(120,128,140,.35)');
-  // Tile joints every tile.
-  ctx.strokeStyle = '#d3dce6';
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  for (let x = Math.ceil(r.x0); x < r.x1; x++) { const a = iso(x, r.y0), b = iso(x, r.y1); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-  for (let y = Math.ceil(r.y0); y < r.y1; y++) { const a = iso(r.x0, y), b = iso(r.x1, y); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-  ctx.stroke();
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.lineTo(D.x, D.y); ctx.closePath(); ctx.stroke();
+  panel(p, D, C, 12, 18, band);
+  panel(p, C, B, 12, 18, rgba(band, 0.8));
+  panel(p, D, C, SLAB - 5, SLAB, '#5b6b7e');
+  panel(p, C, B, SLAB - 5, SLAB, '#475668');
+  poly(top, p.ground('l_floor', r.x0, r.y0, 2) ?? '#eef2f6');
+  if (state !== 'online') poly(top, state === 'stale' ? 'rgba(230,200,120,.22)' : 'rgba(120,128,140,.35)');
+  tileJoints(p, r, 1, '#d3dce6', 0.8);
+  outline(ctx, top, '#ffffff', 1.5);
 }
 
-/** Column layout: a steel catwalk with railings between a computer's stacked floors. */
 function bridge(p: Paint, a: Pt, b: Pt) {
-  const { ctx } = p;
   const { deck, len } = drawDeck(p, a, b, '#c6d1dc', 0.25, '#8c9db0');
-  ctx.strokeStyle = '#6f8297';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  for (const [s, e] of [[deck[0], deck[1]], [deck[3], deck[2]]]) {
-    ctx.moveTo(s.x, s.y - 9); ctx.lineTo(e.x, e.y - 9);
-    const n = Math.max(2, Math.round(len / 0.6));
-    for (let k = 0; k <= n; k++) { const x = s.x + ((e.x - s.x) * k) / n, y = s.y + ((e.y - s.y) * k) / n; ctx.moveTo(x, y); ctx.lineTo(x, y - 9); }
-  }
-  ctx.stroke();
+  rails(p.ctx, deck, 9, '#6f8297', 1.6, Math.max(2, Math.round(len / 0.6)));
 }
 
-/** A space: a wing of the lab, its floor tinted, glass partitions on its back walls, tape on the floor and a door sign. */
+const SIGN = { post: '#6f8297', width: 2.2, board: '#f7fafc', bottom: 12, top: 23, stripe: 3, double: true };
+
 function field(p: Paint, d: District) {
   const { ctx, iso, poly } = p;
-  poly([iso(d.x0, d.y0), iso(d.x1, d.y0), iso(d.x1, d.y1), iso(d.x0, d.y1)], rgba(d.color, 0.07));
+  const floor = corners(iso, d);
+  poly(floor, rgba(d.color, 0.07));
   // Floor tape along the open front edges. Strokes stay opaque: a see-through stroke costs a mask the size of its whole path.
   ctx.strokeStyle = d.color;
   ctx.lineWidth = 2.5;
-  const f0 = iso(d.x1, d.y0 + 0.05), f1 = iso(d.x1, d.y1), f2 = iso(d.x0 + 0.05, d.y1);
+  const f0 = iso(d.x1, d.y0 + 0.05), f1 = floor[2], f2 = iso(d.x0 + 0.05, d.y1);
   ctx.beginPath(); ctx.moveTo(f0.x, f0.y); ctx.lineTo(f1.x, f1.y); ctx.lineTo(f2.x, f2.y); ctx.stroke();
   // Glass partitions on the two back walls: pale panes, a steel top rail and posts.
   const H = 15;
-  const walls: [number, number, number, number][] = [[d.x0, d.y1, d.x0, d.y0], [d.x0, d.y0, d.x1, d.y0]];
-  for (const [x0, y0, x1, y1] of walls) poly([iso(x0, y0), iso(x1, y1), iso(x1, y1, H), iso(x0, y0, H)], 'rgba(200,228,248,.32)');
+  panel(p, floor[3], floor[0], 0, -H, 'rgba(200,228,248,.32)');
+  panel(p, floor[0], floor[1], 0, -H, 'rgba(200,228,248,.32)');
+  const walls = [[d.x0, d.y1, d.x0, d.y0], [d.x0, d.y0, d.x1, d.y0]];
   ctx.strokeStyle = '#f2f7fb';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -127,42 +94,22 @@ function field(p: Paint, d: District) {
     for (let i = 0; i <= n; i++) { const q = iso(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - H); }
   }
   ctx.stroke();
-  // The door sign, under the wing's name.
-  const sx = d.x0 + 0.35, sy = d.y0 + 0.35;
-  const s0 = iso(sx + 0.2, sy, 0), s1 = iso(sx + 0.2, sy, 12);
-  ctx.strokeStyle = '#6f8297'; ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
-  poly([iso(sx, sy, 12), iso(sx + 2.6, sy, 12), iso(sx + 2.6, sy, 23), iso(sx, sy, 23)], '#f7fafc');
-  poly([iso(sx, sy, 12), iso(sx + 2.6, sy, 12), iso(sx + 2.6, sy, 15), iso(sx, sy, 15)], rgba(d.color, 0.95));
-  poly([iso(sx, sy, 20), iso(sx + 2.6, sy, 20), iso(sx + 2.6, sy, 23), iso(sx, sy, 23)], rgba(d.color, 0.95));
+  spaceSign(p, d, SIGN, rgba(d.color, 0.95));
 }
 
-/** A team: a bay taped off on the floor in its manager's colour, with a placard on a stand. */
 function team(p: Paint, t: TeamBlock, color: string) {
   const { ctx, iso, poly } = p;
-  const corners = [iso(t.x0, t.y0), iso(t.x1, t.y0), iso(t.x1, t.y1), iso(t.x0, t.y1)];
-  poly(corners, 'rgba(255,255,255,.22)');
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  corners.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
-  ctx.closePath();
-  ctx.stroke();
-  // Corner brackets in steel, so a bay reads as a bay even in a pale colour.
-  ctx.strokeStyle = '#6f8297';
+  const floor = corners(iso, t);
+  poly(floor, 'rgba(255,255,255,.22)');
+  outline(ctx, floor, color, 2);
+  // Steel brackets make the bay visible even in a pale colour.
+  ctx.strokeStyle = SIGN.post;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
-  for (const [x, y] of [[t.x0, t.y0], [t.x1, t.y0], [t.x1, t.y1], [t.x0, t.y1]]) { const q = iso(x, y); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - 7); }
+  for (const q of floor) { ctx.moveTo(q.x, q.y); ctx.lineTo(q.x, q.y - 7); }
   ctx.stroke();
-  const sx = t.x0 + 0.3, sy = t.y0 + 0.3;
-  const s0 = iso(sx + 0.15, sy, 0), s1 = iso(sx + 0.15, sy, 9);
-  ctx.strokeStyle = '#6f8297'; ctx.lineWidth = 1.8;
-  ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
-  poly([iso(sx, sy, 9), iso(sx + 1.8, sy, 9), iso(sx + 1.8, sy, 16), iso(sx, sy, 16)], '#f7fafc');
-  poly([iso(sx, sy, 9), iso(sx + 1.8, sy, 9), iso(sx + 1.8, sy, 11.5), iso(sx, sy, 11.5)], rgba(color, 0.95));
+  teamSign(p, t, SIGN.post, 1.8, SIGN.board, rgba(color, 0.95), 2.5);
 }
-
-// ─── the base
 
 const REACTOR_H = 112;
 
@@ -173,8 +120,7 @@ function reactor(p: Paint, i: Island, blink: number) {
   const up = i.node?.state === 'online';
   const art = sprite('l_reactor', up ? undefined : 'gray');
   const b = iso(x, y);
-  ctx.fillStyle = 'rgba(40,70,110,.22)';
-  ctx.beginPath(); ctx.ellipse(b.x, b.y + 6, 40, 17, 0, 0, TAU); ctx.fill();
+  oval(ctx, b.x, b.y + 6, 40, 17, 'rgba(40,70,110,.22)');
   if (!art) {
     p.box(x - 0.8, y - 0.8, 1.6, 1.6, 0, 18, '#e9eef3', '#cfd8e2', '#aebccb');
     p.box(x - 0.45, y - 0.45, 0.9, 0.9, 18, 40, 'rgba(120,230,170,.8)', 'rgba(60,200,140,.75)', 'rgba(40,160,110,.75)');
@@ -191,17 +137,14 @@ function reactor(p: Paint, i: Island, blink: number) {
     const f = (t * (0.35 + hash(k, x, y) * 0.3) + k / 6) % 1;
     const bx = left + w * (0.4 + 0.2 * hash(k, 3, x)) + Math.sin(t * 3 + k) * 1.2;
     const by = top + REACTOR_H * (0.63 - f * 0.28);
-    ctx.beginPath(); ctx.arc(bx, by, 0.9 + hash(k, 7, y) * 1.3, 0, TAU); ctx.fill();
+    dot(ctx, bx, by, 0.9 + hash(k, 7, y) * 1.3);
   }
-  // The lid lamp: the heartbeat.
   const lx = left + w * 0.575, ly = top + REACTOR_H * 0.195;
-  ctx.fillStyle = `rgba(255,70,60,${0.25 + 0.75 * blink})`;
-  ctx.beginPath(); ctx.arc(lx, ly, 2.6 + blink * 1.4, 0, TAU); ctx.fill();
-  ctx.fillStyle = `rgba(255,235,230,${0.8 * blink})`;
-  ctx.beginPath(); ctx.arc(lx - 0.6, ly - 0.6, 1, 0, TAU); ctx.fill();
+  dot(ctx, lx, ly, 2.6 + blink * 1.4, `rgba(255,70,60,${0.25 + 0.75 * blink})`);
+  dot(ctx, lx - 0.6, ly - 0.6, 1, `rgba(255,235,230,${0.8 * blink})`);
 }
 
-// ─── an agent's place: an instrument column
+const MAT_SHADE = SHADE.lab.join(',');
 
 const MODULES = ['l_mod_analyser', 'l_mod_incubator', 'l_mod_centrifuge', 'l_mod_samples'];
 /** Each kind's column starts on its own instrument; the rest are picked by the agent's seed. */
@@ -248,8 +191,7 @@ function bench(p: Paint, s: Slot, h: number, status: string, alive: boolean, sha
   const K = alive ? kindOf(s.agent.kind).c : '#9aa3ad';
   poly([iso(gx + 0.12, gy + 1.88), iso(gx + 1.88, gy + 1.88), iso(gx + 1.88, gy + 1.74), iso(gx + 0.26, gy + 1.74)], K);
   poly([iso(gx + 1.88, gy + 0.12), iso(gx + 1.88, gy + 1.88), iso(gx + 1.74, gy + 1.74), iso(gx + 1.74, gy + 0.26)], rgba(K, 0.8));
-  // A quiet agent: map.ts hands over its sprites already darkened; the mat and tape are darkened here to match.
-  if (shade > 0) poly(mat, `rgba(${SHADE.lab.join(',')},${shade})`);
+  if (shade > 0) poly(mat, `rgba(${MAT_SHADE},${shade})`);
   const col = column(p, s, h, kind, alive);
   if (!col) {
     p.box(gx + 0.55, gy + 0.55, 0.9, 0.9, 0, h, '#f1f5f9', '#d6dfe8', '#b3c1cf');
@@ -266,7 +208,6 @@ function bench(p: Paint, s: Slot, h: number, status: string, alive: boolean, sha
   else if (status === 'done') beacon(p, col, 'l_beacon_green', t, s.seed);
 }
 
-/** The floor mat, and the column of modules standing on the plot's centre up to its still. */
 function benchShape(iso: Iso, s: Slot, h: number): Pt[][] {
   const front = iso(s.gx + 1.5, s.gy + 1.5), centre = iso(s.gx + 1, s.gy + 1);
   return [boxOutline(iso, s.gx + 0.12, s.gy + 0.12, 1.76, 1.76, 6), columnOutline(front, MOD_W, front.y - centre.y + h + 4)];
@@ -320,7 +261,8 @@ function leds(p: Paint, s: Slot, c: Column, status: string) {
   const { ctx } = p;
   const t = p.t();
   const lit = new Path2D(), dim = new Path2D();
-  c.moduleYs.forEach((y, k) => {
+  for (let k = 0; k < c.moduleYs.length; k++) {
+    const y = c.moduleYs[k];
     for (let i = 0; i < 3; i++) {
       const on = status === 'working' ? Math.sin(t * 9 - i * 1.4 - k * 0.8 + s.seed) > 0
         : status === 'blocked' ? Math.sin(t * 10) > 0 : status === 'done' ? true : i === 0;
@@ -328,7 +270,7 @@ function leds(p: Paint, s: Slot, c: Column, status: string) {
       const lx = c.x + 8 + i * 5, ly = y - c.pitch * 0.42 - (8 + i * 5) / 2;
       (on ? lit : dim).rect(lx - 1.4, ly - 1.4, 2.8, 2.8);
     }
-  });
+  }
   ctx.fillStyle = 'rgba(70,85,100,.5)';
   ctx.fill(dim);
   ctx.fillStyle = status === 'working' ? kindOf(s.agent.kind).c : status === 'blocked' ? '#ff8a00' : status === 'done' ? '#2fbf5b' : '#9aa7b4';
@@ -385,14 +327,8 @@ function beacon(p: Paint, c: Column, name: string, t: number, seed: number) {
     }
   }
   if (img) stand(ctx, img, x, y - bob, bh, { sx: red ? 1 + Math.sin(t * 14) * 0.04 : 1 });
-  else {
-    ctx.fillStyle = red ? '#e53935' : '#2fbf5b';
-    ctx.beginPath(); ctx.arc(x, y - bh / 2 - bob, bh / 3, 0, TAU); ctx.fill();
-  }
-  if (red && Math.sin(t * 10 + seed) > 0) {
-    ctx.fillStyle = 'rgba(255,240,200,.9)';
-    ctx.beginPath(); ctx.arc(x, y - bh * 0.5 - bob, 3, 0, TAU); ctx.fill();
-  }
+  else dot(ctx, x, y - bh / 2 - bob, bh / 3, red ? '#e53935' : '#2fbf5b');
+  if (red && Math.sin(t * 10 + seed) > 0) dot(ctx, x, y - bh * 0.5 - bob, 3, 'rgba(255,240,200,.9)');
 }
 
 /** A Buzz channel is an intercom on a post at the mat's back corner: lamp lit while attached, blinking while pending, grey when off. */
@@ -401,43 +337,31 @@ function intercom(p: Paint, s: Slot, state: string | null) {
   const { ctx, iso } = p;
   const live = state === 'attached' || state === 'ok' || state === 'pending';
   const img = sprite('l_intercom', live ? undefined : 'gray');
-  const b = iso(s.gx + 1.85, s.gy + 0.2);
+  const x = s.gx + 1.85, y = s.gy + 0.2;
+  const b = iso(x, y);
   if (img) {
     stand(ctx, img, b.x, b.y, 30);
     // The lamp sits about 30% across, 45% down the box (a 30 px sprite, 15 px wide).
     const on = state === 'pending' ? Math.sin(p.t() * 5) > 0 : live;
-    if (on) {
-      ctx.fillStyle = state === 'pending' ? '#ffb300' : '#45e07a';
-      ctx.beginPath(); ctx.arc(b.x - 15 * 0.18, b.y - 30 * 0.6, 1.6, 0, TAU); ctx.fill();
-    }
+    if (on) dot(ctx, b.x - 15 * 0.18, b.y - 30 * 0.6, 1.6, state === 'pending' ? '#ffb300' : '#45e07a');
     return;
   }
-  const x = s.gx + 1.85, y = s.gy + 0.2;
-  const top = iso(x, y, 14);
-  ctx.strokeStyle = '#6f8297'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(top.x, top.y); ctx.stroke();
+  post(ctx, b, 14, SIGN.post, 2);
   p.box(x - 0.15, y - 0.1, 0.3, 0.2, 14, 9, '#f4f7fa', '#dfe6ee', '#c3cfdb');
 }
 
-// ─── the scientist
-
 const STAND_H = 54, REST_H = 46, ALARM_H = 60;
 
-/**
- * A scientist in a lab coat, feet at (x, y); trousers and shirt in the kind's colour. Standing (and
- * pipetting) while working or walking; on a stool with a coffee when idle or done; waving a red
- * paddle when blocked.
- */
 function scientist(p: Paint, x: number, y: number, o: UnitLook) {
   const { ctx } = p;
   const t = p.t();
   const names = SCIENTIST_ART[characterIdFor(o.cast)];
   const resting = !o.working && !o.walking && !o.blocked && !o.dead;
-  const name = o.blocked && !o.dead ? names.alarm : resting ? names.rest : names.work;
+  const alarm = o.blocked && !o.dead;
+  const name = alarm ? names.alarm : resting ? names.rest : names.work;
   const img = sprite(name, o.dead ? 'gray' : undefined);
   if (!img) { fallback(p, x, y, o); return; }
-  if (o.blocked && !o.dead) {
-    // Hopping and waving the paddle.
+  if (alarm) {
     const hop = Math.abs(Math.sin(t * 6 + o.seed)) * 6;
     stand(ctx, img, x, y - hop, ALARM_H, { flip: o.flip, rot: Math.sin(t * 12 + o.seed) * 0.07 });
     return;
@@ -449,8 +373,7 @@ function scientist(p: Paint, x: number, y: number, o: UnitLook) {
     const mx = x + (o.flip ? 1 : -1) * w * 0.36, my = y - REST_H * 0.66;
     for (let i = 0; i < 2; i++) {
       const f = (t * 0.45 + i / 2 + o.seed * 0.1) % 1;
-      ctx.fillStyle = `rgba(255,255,255,${0.7 * (1 - f)})`;
-      ctx.beginPath(); ctx.arc(mx + Math.sin(t * 2 + i * 3) * 1.6, my - f * 12, 1.4 + f * 2, 0, TAU); ctx.fill();
+      dot(ctx, mx + Math.sin(t * 2 + i * 3) * 1.6, my - f * 12, 1.4 + f * 2, `rgba(255,255,255,${0.7 * (1 - f)})`);
     }
     return;
   }
@@ -461,13 +384,11 @@ function scientist(p: Paint, x: number, y: number, o: UnitLook) {
     const hx = x + (o.flip ? 1 : -1) * 8, hy = y - STAND_H * 0.62;
     for (let i = 0; i < 2; i++) {
       const f = (t * 1.3 + i / 2 + o.seed * 0.07) % 1;
-      ctx.fillStyle = rgba(o.shirt.c, 1 - f);
-      ctx.beginPath(); ctx.ellipse(hx, hy + f * 16, 1.3, 1.9, 0, 0, TAU); ctx.fill();
+      oval(ctx, hx, hy + f * 16, 1.3, 1.9, rgba(o.shirt.c, 1 - f));
     }
   }
 }
 
-/** Until the art loads: a coat, a head and the kind's colour. */
 function fallback(p: Paint, x: number, y: number, o: UnitLook) {
   const { ctx } = p;
   const c = o.dead ? '#9aa3ad' : o.shirt.c;
@@ -478,17 +399,14 @@ function fallback(p: Paint, x: number, y: number, o: UnitLook) {
   ctx.strokeStyle = 'rgba(60,80,100,.5)'; ctx.lineWidth = 1; ctx.stroke();
   ctx.fillStyle = c;
   ctx.fillRect(x - 3, y - 31, 6, 7);
-  ctx.fillStyle = '#f1c27d';
-  ctx.beginPath(); ctx.arc(x, y - 37, 6, 0, TAU); ctx.fill();
+  dot(ctx, x, y - 37, 6, '#f1c27d');
 }
 
-/** A working scientist carries a rack of samples to the reactor. */
 function carry(p: Paint, _s: Slot, x: number, y: number, flip: boolean) {
   const img = sprite('l_tubes');
   if (img) stand(p.ctx, img, x, y + 7, 14, { flip });
 }
 
-/** A missing agent: an empty lab coat on a coat stand where the scientist should be. */
 function coatStand(p: Paint, x: number, y: number, alpha: number) {
   const { ctx } = p;
   const img = sprite('l_coatstand');
@@ -504,7 +422,6 @@ function coatStand(p: Paint, x: number, y: number, alpha: number) {
   ctx.restore();
 }
 
-/** Spend in flight: a drop of golden reagent, wobbling as it flies. */
 function drop(p: Paint, x: number, y: number, r: number, alpha: number) {
   const { ctx } = p;
   const img = sprite('l_drop');
@@ -513,66 +430,49 @@ function drop(p: Paint, x: number, y: number, r: number, alpha: number) {
   if (img) {
     const wob = Math.sin(p.t() * 14 + x * 0.05) * 0.1;
     stand(ctx, img, x, y + r * 1.2, r * 2.6, { sy: 1 + wob, sx: 1 - wob });
-  } else {
-    ctx.fillStyle = '#ffbf2e';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-  }
+  } else dot(ctx, x, y, r, '#ffbf2e');
   ctx.restore();
 }
 
-// ─── scenery
+const SHADOW = 'rgba(40,70,110,.2)';
 
-/** Scenery on free ground: potted plants, gas cylinders, carts, microscopes, supplies, bins, extinguishers and a lab mouse on the loose. */
 function decor(p: Paint, d: Decor) {
-  const { ctx, iso } = p;
-  const t = p.t();
-  const shadow = (q: Pt, rx: number) => {
-    ctx.fillStyle = 'rgba(40,70,110,.2)';
-    ctx.beginPath(); ctx.ellipse(q.x, q.y, rx, rx / 2.2, 0, 0, TAU); ctx.fill();
-  };
-  const prop = (name: string, h: number, rx: number, flip = false) => {
-    const q = iso(d.x, d.y);
-    shadow(q, rx);
-    const img = sprite(name);
-    if (img) stand(ctx, img, q.x, q.y + 2, h, { flip });
-  };
-  if (d.r < 0.22) prop('l_plant', 50 + d.r * 70, 14, d.r > 0.11);
-  else if (d.r < 0.34) prop('l_cylinders', 46, 12, d.r > 0.28);
-  else if (d.r < 0.45) prop('l_cart', 32, 16, d.r > 0.4);
-  else if (d.r < 0.55) prop('l_microscope', 36, 15, d.r > 0.5);
-  else if (d.r < 0.63) prop('l_boxes', 26, 13, d.r > 0.59);
-  else if (d.r < 0.7) prop('l_bin', 20, 8);
-  else if (d.r < 0.76) prop('l_extinguisher', 22, 6);
+  if (d.r < 0.22) prop(p, d, SHADOW, 'l_plant', 50 + d.r * 70, 14, d.r > 0.11);
+  else if (d.r < 0.34) prop(p, d, SHADOW, 'l_cylinders', 46, 12, d.r > 0.28);
+  else if (d.r < 0.45) prop(p, d, SHADOW, 'l_cart', 32, 16, d.r > 0.4);
+  else if (d.r < 0.55) prop(p, d, SHADOW, 'l_microscope', 36, 15, d.r > 0.5);
+  else if (d.r < 0.63) prop(p, d, SHADOW, 'l_boxes', 26, 13, d.r > 0.59);
+  else if (d.r < 0.7) prop(p, d, SHADOW, 'l_bin', 20, 8);
+  else if (d.r < 0.76) prop(p, d, SHADOW, 'l_extinguisher', 22, 6);
   else {
-    // A lab mouse scurrying about: darting runs, then a pause to sniff.
-    const run = (t * 0.22 + d.r * 13) % 1;
-    const leg = Math.floor(t * 0.22 + d.r * 13);
+    // A lab mouse: darting runs, then a pause to sniff.
+    const { ctx, iso } = p;
+    const t = p.t();
+    const phase = t * 0.22 + d.r * 13;
+    const run = phase % 1, leg = Math.floor(phase);
     const a = hash(leg, d.r * 100, 1) * TAU, b = hash(leg + 1, d.r * 100, 1) * TAU;
     const e = Math.min(1, run / 0.35);
     const ease = e * e * (3 - 2 * e);
     const mx = d.x + Math.cos(a) * 0.5 * (1 - ease) + Math.cos(b) * 0.5 * ease, my = d.y + Math.sin(a) * 0.5 * (1 - ease) + Math.sin(b) * 0.5 * ease;
     const q = iso(mx, my);
     const vx = Math.cos(b) - Math.cos(a) - (Math.sin(b) - Math.sin(a)); // screen-x direction of this run
-    shadow(q, 5);
+    shadow(ctx, q, 5, SHADOW);
     const img = sprite('l_mouse');
     const moving = e < 1;
     if (img) stand(ctx, img, q.x, q.y - (moving ? Math.abs(Math.sin(t * 30)) * 0.8 : 0), 9, { flip: vx < 0, rot: moving ? 0 : Math.sin(t * 9) * 0.05 });
   }
 }
 
-/** Over everything, in world space: after hours the lab drops to blue night lighting and the reactors' vessels glow through it. */
-function sky(p: Paint, _bounds: { x0: number; y0: number; x1: number; y1: number }, cores: Pt[], _places: Pt[]) {
+function sky(p: Paint, _bounds: Rect, cores: Pt[], _places: Pt[]) {
   const { ctx, iso } = p;
-  const night = afterHours();
+  const night = nightAt(localHour(), 5.5, 7.5, 19, 22);
   if (night <= 0) return;
-  ctx.fillStyle = `rgba(14,26,60,${0.32 * night})`;
-  ctx.fillRect(-1e5, -1e5, 2e5, 2e5);
-  // The vessels keep glowing: a soft green pool around each reactor.
+  tint(ctx, `rgba(14,26,60,${0.32 * night})`);
   for (const c of cores) {
     const q = iso(c.x, c.y);
     ctx.fillStyle = `rgba(90,255,170,${0.12 * night})`;
-    ctx.beginPath(); ctx.ellipse(q.x, q.y - 50, 34, 44, 0, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(q.x, q.y + 4, 56, 24, 0, 0, TAU); ctx.fill();
+    oval(ctx, q.x, q.y - 50, 34, 44);
+    oval(ctx, q.x, q.y + 4, 56, 24);
   }
 }
 

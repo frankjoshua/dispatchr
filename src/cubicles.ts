@@ -1,17 +1,13 @@
 import { rgba } from './format';
 import type { Painter, Paint, UnitLook } from './painters';
-import { drawDeck, hash, SLAB } from './drawing';
+import {
+  corners, dot, down, drawDeck, glow, hash, localHour, nightAt, outline, oval, panel, prop,
+  rails, SLAB, spaceSign, teamSign, tileJoints, tint,
+} from './drawing';
 import { SHADE, aspect, sprite, stand } from './sprites';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
 import { boxOutline, columnOutline, type Iso, type Pt } from './shapes';
 import { CHARACTERS, characterIdFor } from './inference';
-
-// The cubicles theme's painter: each computer an office floor (one storey of a building, carpet on
-// top, a window band round its edge), each space a department, each team a pod behind a low
-// partition, each agent a cubicle whose pile of paperwork on the desk (the Stack) is as tall as its
-// current run has been working, worked by an office worker. The base is the print-and-coffee
-// corner. map.ts owns the camera, layout, labels and effects and calls these for the parts that
-// look different.
 
 export const EFFORT_ART = [0, 1, 2, 3].map((tier) => `c_effort_${tier}`);
 export const WORKER_ART = Object.fromEntries(CHARACTERS.map(({ id: kind }) => [kind, {
@@ -50,31 +46,26 @@ function background(p: Paint, W: number, H: number, camX: number, camY: number) 
   ctx.fillStyle = pat ?? '#b3bcc6';
   ctx.fillRect(-ox, -oy, W, H);
   ctx.restore();
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, 'rgba(240,246,252,.3)');
-  g.addColorStop(1, 'rgba(40,55,75,.18)');
-  ctx.fillStyle = g;
+  ctx.fillStyle = p.grad(0, H, 'rgba(240,246,252,.3)', 'rgba(40,55,75,.18)');
   ctx.fillRect(0, 0, W, H);
 }
 
 const CARPET: Record<string, string> = { online: '#cdbfa6', stale: '#d6c79a', offline: '#b9b3a8' };
 
-/** An office floor: carpet on top, the storey's edge (slab, window band) on the sides. */
 function slab(p: Paint, r: Rect, state: string) {
   const { ctx, iso, poly, grad } = p;
-  const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
-  const dn = (q: Pt, d: number) => ({ x: q.x, y: q.y + d });
+  const top = corners(iso, r);
+  const [, B, C, D] = top;
   const up = state === 'online';
   // A tight drop shadow on the lobby floor, down and to the right (light from the top-left).
   const o = (q: Pt) => ({ x: q.x + 16, y: q.y + SLAB + 12 });
-  poly([dn(D, SLAB), dn(C, SLAB), dn(B, SLAB), o(B), o(C), o(D)], 'rgba(70,58,40,.16)');
-  // Concrete edge, then a band of windows, then the ceiling of the storey below.
-  poly([D, C, dn(C, SLAB), dn(D, SLAB)], '#ece7dc');
-  poly([C, B, dn(B, SLAB), dn(C, SLAB)], '#cfc8ba');
+  poly([down(D, SLAB), down(C, SLAB), down(B, SLAB), o(B), o(C), o(D)], 'rgba(70,58,40,.16)');
+  panel(p, D, C, 0, SLAB, '#ece7dc');
+  panel(p, C, B, 0, SLAB, '#cfc8ba');
   const glassL = up ? grad(D.y + 9, C.y + 33, '#a9d4f0', '#5d93c4') : state === 'stale' ? grad(D.y + 9, C.y + 33, '#d8c890', '#a08a52') : '#7d8590';
   const glassR = up ? grad(B.y + 9, C.y + 33, '#86b6dc', '#43739f') : state === 'stale' ? grad(B.y + 9, C.y + 33, '#c2b27a', '#8a7444') : '#69707a';
-  poly([dn(D, 9), dn(C, 9), dn(C, 33), dn(D, 33)], glassL);
-  poly([dn(C, 9), dn(B, 9), dn(B, 33), dn(C, 33)], glassR);
+  panel(p, D, C, 9, 33, glassL);
+  panel(p, C, B, 9, 33, glassR);
   // Mullions every tile, and a sill line.
   ctx.strokeStyle = 'rgba(70,80,95,.55)';
   ctx.lineWidth = 1.2;
@@ -89,67 +80,41 @@ function slab(p: Paint, r: Rect, state: string) {
     poly([fL(0.18, 9), fL(0.26, 9), fL(0.2, 33), fL(0.12, 33)], 'rgba(255,255,255,.22)');
     poly([fL(0.62, 9), fL(0.66, 9), fL(0.6, 33), fL(0.56, 33)], 'rgba(255,255,255,.16)');
   }
-  poly([A, B, C, D], p.ground('c_carpet', r.x0, r.y0, 4) ?? (CARPET[state] ?? CARPET.offline));
-  if (state !== 'online') poly([A, B, C, D], state === 'stale' ? 'rgba(220,190,90,.3)' : 'rgba(150,150,155,.5)');
-  // Carpet-tile seams every two tiles.
-  ctx.strokeStyle = 'rgba(110,90,60,.12)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = Math.ceil(r.x0 / 2) * 2; x < r.x1; x += 2) { const a = iso(x, r.y0), b = iso(x, r.y1); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-  for (let y = Math.ceil(r.y0 / 2) * 2; y < r.y1; y += 2) { const a = iso(r.x0, y), b = iso(r.x1, y); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
-  ctx.stroke();
-  // A skirting rail round the edge.
-  ctx.strokeStyle = '#fbf7ee';
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.lineTo(D.x, D.y); ctx.closePath(); ctx.stroke();
+  poly(top, p.ground('c_carpet', r.x0, r.y0, 4) ?? CARPET[state] ?? CARPET.offline);
+  if (!up) poly(top, state === 'stale' ? 'rgba(220,190,90,.3)' : 'rgba(150,150,155,.5)');
+  tileJoints(p, r, 2, 'rgba(110,90,60,.12)', 1);
+  outline(ctx, top, '#fbf7ee', 2);
 }
 
-/** A department: its carpet tinted, a border inlay in the department's colour and a standing sign. */
+const SIGN = { post: '#7d8794', width: 2.5, board: '#42536a', bottom: 11, top: 23, stripe: 3 };
+
 function field(p: Paint, d: District) {
   const { ctx, iso, poly } = p;
-  poly([iso(d.x0, d.y0), iso(d.x1, d.y0), iso(d.x1, d.y1), iso(d.x0, d.y1)], rgba(d.color, 0.08));
-  const inset = 0.18;
-  const ring = [iso(d.x0 + inset, d.y0 + inset), iso(d.x1 - inset, d.y0 + inset), iso(d.x1 - inset, d.y1 - inset), iso(d.x0 + inset, d.y1 - inset)];
+  poly(corners(iso, d), rgba(d.color, 0.08));
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = rgba(d.color, 0.6);
-  ctx.lineWidth = 4;
-  ctx.beginPath(); ring.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.stroke();
+  outline(ctx, corners(iso, d, 0, 0.18), rgba(d.color, 0.6), 4);
   ctx.strokeStyle = 'rgba(255,252,242,.7)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.lineJoin = 'miter';
-  // The sign, under the department's name: a white board on a steel post, a colour band along its foot.
-  const sx = d.x0 + 0.35, sy = d.y0 + 0.35;
-  const s0 = iso(sx + 0.2, sy, 0), s1 = iso(sx + 0.2, sy, 12);
-  ctx.strokeStyle = '#7d8794'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
-  poly([iso(sx, sy, 11), iso(sx + 2.6, sy, 11), iso(sx + 2.6, sy, 23), iso(sx, sy, 23)], '#42536a');
-  poly([iso(sx, sy, 11), iso(sx + 2.6, sy, 11), iso(sx + 2.6, sy, 14), iso(sx, sy, 14)], rgba(d.color, 0.95));
+  spaceSign(p, d, SIGN, rgba(d.color, 0.95));
 }
 
-/** A team: a pod behind a low fabric partition, its nameplate in the manager's colour. */
 function team(p: Paint, t: TeamBlock, color: string) {
-  const { ctx, iso, poly } = p;
-  poly([iso(t.x0, t.y0), iso(t.x1, t.y0), iso(t.x1, t.y1), iso(t.x0, t.y1)], 'rgba(255,250,236,.16)');
-  const Z = 6;
-  const wall = (x0: number, y0: number, x1: number, y1: number, fill: string) => poly([iso(x0, y0), iso(x1, y1), iso(x1, y1, Z), iso(x0, y0, Z)], fill);
-  wall(t.x0, t.y0, t.x1, t.y0, '#8ea3be');
-  wall(t.x0, t.y0, t.x0, t.y1, '#a7b8cf');
-  wall(t.x0, t.y1, t.x1, t.y1, '#a7b8cf');
-  wall(t.x1, t.y0, t.x1, t.y1, '#8ea3be');
-  const cap = [iso(t.x0, t.y0, Z), iso(t.x1, t.y0, Z), iso(t.x1, t.y1, Z), iso(t.x0, t.y1, Z)];
-  ctx.strokeStyle = '#e9edf2';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); cap.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); ctx.stroke();
-  const sx = t.x0 + 0.3, sy = t.y0 + 0.3;
-  const s0 = iso(sx + 0.15, sy, 0), s1 = iso(sx + 0.15, sy, 9);
-  ctx.strokeStyle = '#7d8794'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(s0.x, s0.y); ctx.lineTo(s1.x, s1.y); ctx.stroke();
-  poly([iso(sx, sy, 9), iso(sx + 1.8, sy, 9), iso(sx + 1.8, sy, 16), iso(sx, sy, 16)], '#4a5b72');
-  poly([iso(sx, sy, 9), iso(sx + 1.8, sy, 9), iso(sx + 1.8, sy, 11), iso(sx, sy, 11)], rgba(color, 0.95));
+  const floor = corners(p.iso, t);
+  const [A, B, C, D] = floor;
+  p.poly(floor, 'rgba(255,250,236,.16)');
+  const height = 6;
+  panel(p, A, B, 0, -height, '#8ea3be');
+  panel(p, A, D, 0, -height, '#a7b8cf');
+  panel(p, D, C, 0, -height, '#a7b8cf');
+  panel(p, B, C, 0, -height, '#8ea3be');
+  outline(p.ctx, corners(p.iso, t, height), '#e9edf2', 1.6);
+  teamSign(p, t, SIGN.post, 2, '#4a5b72', rgba(color, 0.95));
 }
 
 const CORE_H = 92;
+const SHADOW = 'rgba(60,50,35,.22)';
 
 /** A computer: the print-and-coffee corner; the copier's status light blinks and a page slides out on each heartbeat. */
 function copier(p: Paint, i: Island, blink: number) {
@@ -158,8 +123,7 @@ function copier(p: Paint, i: Island, blink: number) {
   const up = i.node?.state === 'online';
   const art = sprite('c_copier', up ? undefined : 'gray');
   const b = iso(x, y);
-  ctx.fillStyle = 'rgba(60,50,35,.22)';
-  ctx.beginPath(); ctx.ellipse(b.x, b.y + 4, 66, 24, 0, 0, Math.PI * 2); ctx.fill();
+  oval(ctx, b.x, b.y + 4, 66, 24, SHADOW);
   if (art) {
     const h = CORE_H, w = h * aspect('c_copier'), x0 = b.x - w / 2, y0 = b.y + 14 - h;
     stand(ctx, art, b.x, b.y + 14, h);
@@ -172,14 +136,12 @@ function copier(p: Paint, i: Island, blink: number) {
       ctx.lineWidth = 0.8;
       ctx.beginPath(); ctx.moveTo(px - 9, py); ctx.lineTo(px + 1, py - 5); ctx.lineTo(px + 10, py); ctx.lineTo(px, py + 5); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    ctx.fillStyle = blink > 0.3 ? '#b6ff7a' : '#3fbf4a';
-    ctx.beginPath(); ctx.arc(x0 + 0.318 * w, y0 + 0.366 * h, 1.4 + blink * 1.4, 0, Math.PI * 2); ctx.fill();
+    dot(ctx, x0 + 0.318 * w, y0 + 0.366 * h, 1.4 + blink * 1.4, blink > 0.3 ? '#b6ff7a' : '#3fbf4a');
     return;
   }
   p.box(x - 0.9, y - 0.5, 1.8, 1, 0, 26, up ? '#eceff2' : '#9a9a9a', up ? '#d3d8de' : '#888', up ? '#b9c0c8' : '#777', 'rgba(255,255,255,.7)');
   const l = iso(x - 0.4, y + 0.5, 20);
-  ctx.fillStyle = up ? `rgba(80,220,90,${0.5 + 0.5 * blink})` : 'rgba(80,80,80,.6)';
-  ctx.beginPath(); ctx.arc(l.x, l.y, 2.5, 0, Math.PI * 2); ctx.fill();
+  dot(ctx, l.x, l.y, 2.5, up ? `rgba(80,220,90,${0.5 + 0.5 * blink})` : 'rgba(80,80,80,.6)');
 }
 
 const WALL_W = 134, WALL_H = 80;
@@ -189,14 +151,8 @@ const DESK_TOP = 22;
 const STACK_W = 26;
 const STACKS = ['c_stack_paper', 'c_stack_folders', 'c_stack_binders', 'c_stack_box'];
 
-/**
- * An agent's cubicle: two fabric partitions, a desk, and on the desk a pile of paperwork as tall as
- * `h` (how long its current run has been working: the Stack), stacked from boxes, reams, folders and
- * binders: taller, never wider. Working piles wobble and shed pages; blocked cubicles flash red and
- * raise a flag; done ones are tidy with a green tray; missing ones fade; other stopped ones go grey.
- * `shade` (0–1): how far a quiet agent goes toward SHADE.cubicles; sprites arrive already darkened,
- * the shapes here are shaded to match.
- */
+const TILE_SHADE = SHADE.cubicles.join(',');
+
 function cubicle(p: Paint, s: Slot, h: number, status: string, alive: boolean, shade: number) {
   const { ctx, iso, poly } = p;
   const t = p.t();
@@ -207,9 +163,11 @@ function cubicle(p: Paint, s: Slot, h: number, status: string, alive: boolean, s
   const floor = [iso(gx + 0.05, gy + 0.05), iso(gx + 1.95, gy + 0.05), iso(gx + 1.95, gy + 1.95), iso(gx + 0.05, gy + 1.95)];
   poly(floor, p.ground('c_tile', gx, gy, 1) ?? '#6f7f94');
   if (!alive) poly(floor, 'rgba(150,150,150,.4)');
-  if (shade > 0) poly(floor, `rgba(${SHADE.cubicles.join(',')},${shade})`);
-  // White details (steam, flying pages) mixed toward the shade colour like the sprites.
-  const white = `${SHADE.cubicles.map((v) => Math.round(255 + (v - 255) * shade)).join(',')}`;
+  if (shade > 0) poly(floor, `rgba(${TILE_SHADE},${shade})`);
+  // Steam and flying pages darken toward the same colour as the sprites.
+  const white = shade !== 0 && (working || status === 'idle')
+    ? SHADE.cubicles.map((v) => Math.round(255 + (v - 255) * shade)).join(',')
+    : '255,255,255';
   // Blocked: the floor flashes red and a warning light on the corner post sweeps two beams round it.
   const beam = t * 3.2 + s.seed;
   if (blocked) {
@@ -277,8 +235,7 @@ function cubicle(p: Paint, s: Slot, h: number, status: string, alive: boolean, s
     ctx.fillRect(lx - 5 * k, ly - 1, 10 * k, 3 * k);
     ctx.fillStyle = Math.cos(beam * 2) > 0 ? '#ff3b26' : '#b8221a';
     ctx.beginPath(); ctx.arc(lx, ly, 4.5 * k, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,.75)';
-    ctx.beginPath(); ctx.arc(lx - 1.5 * k, ly - 2 * k, 1.3 * k, 0, Math.PI * 2); ctx.fill();
+    dot(ctx, lx - 1.5 * k, ly - 2 * k, 1.3 * k, 'rgba(255,255,255,.75)');
   }
 }
 
@@ -288,12 +245,24 @@ function cubicleShape(iso: Iso, s: Slot, h: number): Pt[][] {
   return [boxOutline(iso, s.gx, s.gy, 2, 2, WALL_H - 34), columnOutline({ x: pile.x, y: pile.y - DESK_TOP + 3 }, STACK_W + 12, Math.max(8, h - DESK_TOP) + 4)];
 }
 
+function page(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, angle: number, alpha: number, fill: string) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = 'rgba(80,90,105,.8)';
+  ctx.lineWidth = 0.6;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.strokeRect(-w / 2, -h / 2, w, h);
+  ctx.restore();
+}
+
 /** The pile of paperwork on the desk, its foot at (x, y), `h` px tall; `gray` for a stopped agent, `white` the pages' r,g,b. */
 function paperwork(p: Paint, s: Slot, x: number, y: number, h: number, gray: boolean, working: boolean, done: boolean, white: string) {
   const { ctx } = p;
   const t = p.t();
-  const first = sprite(STACKS[0]);
-  if (!first) {
+  if (!sprite(STACKS[0])) {
     ctx.fillStyle = gray ? '#b5b5b5' : '#f4f1ea';
     ctx.fillRect(x - 9, y - h, 18, h);
     ctx.strokeStyle = 'rgba(90,90,100,.5)'; ctx.lineWidth = 1; ctx.strokeRect(x - 9, y - h, 18, h);
@@ -304,6 +273,7 @@ function paperwork(p: Paint, s: Slot, x: number, y: number, h: number, gray: boo
   const n = Math.max(1, Math.round((h - cap) / side));
   const fit = n === 1 ? 1 : Math.max(0.78, Math.min(1.25, (h - cap) / (n * side)));
   const w = n === 1 ? Math.max(14, Math.min(W, (W * h) / (side + cap))) : W;
+  const wave = working ? Math.sin(t * 3.4 + s.seed) : 0;
   let by = y;
   let lean = 0;
   for (let k = 0; k < n; k++) {
@@ -313,27 +283,19 @@ function paperwork(p: Paint, s: Slot, x: number, y: number, h: number, gray: boo
     const mh = (w / aspect(name)) * fit;
     // Messy unless done; working piles sway more the higher they go.
     if (!done) lean += (hash(s.seed, k, 1) - 0.5) * 2.4;
-    const sway = working ? Math.sin(t * 3.4 + s.seed) * k * 0.35 : 0;
+    const sway = wave * k * 0.35;
     // Plain drawImage, no save/restore: a tall pile is a dozen blocks.
     ctx.drawImage(img, x + lean + sway - w / 2, by - mh, w, mh);
     by -= mh - w * 0.5 * fit;
   }
   if (!working) return;
-  // Pages blowing off the top.
   const topY = by - w * 0.3;
+  const fill = `rgb(${white})`;
   for (let k = 0; k < 3; k++) {
     const f = (t * 0.7 + k / 3 + s.seed * 0.13) % 1;
     const px = x + lean + (k - 1) * 4 + Math.sin(f * 6 + k) * 6 + f * 18 * (k % 2 ? 1 : -1);
     const py = topY - f * 26 + f * f * 30;
-    ctx.save();
-    ctx.globalAlpha = 1 - f;
-    ctx.translate(px, py);
-    ctx.rotate(Math.sin(t * 5 + k * 2) * 0.9);
-    ctx.fillStyle = `rgb(${white})`;
-    ctx.strokeStyle = 'rgba(80,90,105,.8)';
-    ctx.lineWidth = 0.6;
-    ctx.fillRect(-3, -4, 6, 8); ctx.strokeRect(-3, -4, 6, 8);
-    ctx.restore();
+    page(ctx, px, py, 6, 8, Math.sin(t * 5 + k * 2) * 0.9, 1 - f, fill);
   }
 }
 
@@ -364,7 +326,6 @@ const WORKER_H = 54;
 /** The waving sprites have arms over the head: drawn taller so the body matches the standing one. */
 const WAVE_H = 58;
 
-/** An office worker, feet at (x, y), in the viewer's selected character graphic. */
 function worker(p: Paint, x: number, y: number, o: UnitLook) {
   const { ctx } = p;
   const t = p.t();
@@ -383,13 +344,7 @@ function worker(p: Paint, x: number, y: number, o: UnitLook) {
       for (let n = 0; n < 2; n++) {
         const f = (t * 1.3 + n / 2 + o.seed) % 1;
         const px = x + (o.flip ? -1 : 1) * (8 + f * 14), py = y - 30 - f * 16;
-        ctx.save();
-        ctx.globalAlpha = 1 - f;
-        ctx.translate(px, py);
-        ctx.rotate(f * 4 + n);
-        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(80,90,105,.8)'; ctx.lineWidth = 0.6;
-        ctx.fillRect(-2.5, -3.5, 5, 7); ctx.strokeRect(-2.5, -3.5, 5, 7);
-        ctx.restore();
+        page(ctx, px, py, 5, 7, f * 4 + n, 1 - f, '#ffffff');
       }
     }
     return;
@@ -404,13 +359,11 @@ function worker(p: Paint, x: number, y: number, o: UnitLook) {
   ctx.fillRect(x - 10.5, y - 26, 3.4, 10); ctx.fillRect(x + 7.1, y - 26, 3.4, 10);
   ctx.fillStyle = shirtD;
   ctx.fillRect(x - 1, y - 26, 2, 10);
-  ctx.fillStyle = '#f1c27d';
-  ctx.beginPath(); ctx.arc(x, y - 33, 6, 0, Math.PI * 2); ctx.fill();
+  dot(ctx, x, y - 33, 6, '#f1c27d');
   ctx.fillStyle = '#5b3a1e';
   ctx.beginPath(); ctx.arc(x, y - 35, 6, Math.PI, 0); ctx.fill();
 }
 
-/** A missing agent: rostr expects someone here, so an empty chair with their jacket on it stands in. */
 function emptyChair(p: Paint, x: number, y: number, alpha: number) {
   const { ctx } = p;
   const img = sprite('c_chair_jacket');
@@ -428,7 +381,6 @@ function emptyChair(p: Paint, x: number, y: number, alpha: number) {
   ctx.restore();
 }
 
-/** A banknote in flight: live spend landing on a cubicle. */
 function cash(p: Paint, x: number, y: number, r: number, alpha: number) {
   const { ctx } = p;
   const img = sprite('c_cash');
@@ -448,42 +400,22 @@ function cash(p: Paint, x: number, y: number, r: number, alpha: number) {
   ctx.restore();
 }
 
-/** Scenery on free ground: fig plants, water coolers, a vending machine, the office cat, bins and coat stands. */
 function decor(p: Paint, d: Decor) {
-  const { ctx, iso } = p;
-  const t = p.t();
-  const shadow = (q: Pt, rx: number) => {
-    ctx.fillStyle = 'rgba(60,50,35,.22)';
-    ctx.beginPath(); ctx.ellipse(q.x, q.y, rx, rx / 2.2, 0, 0, Math.PI * 2); ctx.fill();
-  };
-  const q = iso(d.x, d.y);
-  const put = (name: string, h: number, rx: number, flip = false) => {
-    shadow(q, rx);
-    const img = sprite(name);
-    if (img) stand(ctx, img, q.x, q.y + 2, h, { flip });
-  };
-  if (d.r < 0.3) put('c_plant', 44 + d.r * 20, 12, d.r > 0.15);
-  else if (d.r < 0.42) put('c_cooler', 38, 9, d.r > 0.36);
-  else if (d.r < 0.52) put('c_vending', 54, 15, d.r > 0.47);
+  if (d.r < 0.3) prop(p, d, SHADOW, 'c_plant', 44 + d.r * 20, 12, d.r > 0.15);
+  else if (d.r < 0.42) prop(p, d, SHADOW, 'c_cooler', 38, 9, d.r > 0.36);
+  else if (d.r < 0.52) prop(p, d, SHADOW, 'c_vending', 54, 15, d.r > 0.47);
   else if (d.r < 0.7) {
-    // The office cat, padding round a small loop and sitting down now and then.
+    const { ctx, iso } = p;
+    const t = p.t();
     const sit = Math.sin(t * 0.3 + d.r * 9) > 0.5;
     const a = sit ? 0 : t * 0.4 + d.r * 50;
     const c = iso(d.x + Math.sin(a) * 0.6, d.y + Math.cos(a * 0.8) * 0.5);
     const vx = Math.cos(a) * 0.6 * 0.4 + Math.sin(a * 0.8) * 0.5 * 0.32;
     const img = sprite('c_cat');
-    ctx.fillStyle = 'rgba(60,50,35,.22)';
-    ctx.beginPath(); ctx.ellipse(c.x, c.y, 7, 3, 0, 0, Math.PI * 2); ctx.fill();
+    oval(ctx, c.x, c.y, 7, 3, SHADOW);
     if (img) stand(ctx, img, c.x, c.y + 1 - (sit ? 0 : Math.abs(Math.sin(t * 8 + d.r * 5)) * 0.8), 15, { flip: vx < 0, sy: sit ? 0.92 : 1 });
-  } else if (d.r < 0.84) put('c_bin', 13, 6, d.r > 0.77);
-  else put('c_coatstand', 42, 8, d.r > 0.92);
-}
-
-/** How far into after-hours it is, from the viewer's clock: 0 while the office lights are on (07:00–21:00), 1 from 23:00 to 05:30. */
-function night(now = new Date()): number {
-  const h = now.getHours() + now.getMinutes() / 60;
-  const ramp = (a: number, b: number, x: number) => Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return h < 12 ? 1 - ramp(5.5, 7, h) : ramp(21, 23, h);
+  } else if (d.r < 0.84) prop(p, d, SHADOW, 'c_bin', 13, 6, d.r > 0.77);
+  else prop(p, d, SHADOW, 'c_coatstand', 42, 8, d.r > 0.92);
 }
 
 let monitorGlow: HTMLCanvasElement | null = null;
@@ -494,24 +426,17 @@ function glowSprite(): HTMLCanvasElement {
   c.width = c.height = 64;
   const g = c.getContext('2d');
   if (g) {
-    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    r.addColorStop(0, 'rgba(170,215,255,.85)');
-    r.addColorStop(1, 'rgba(170,215,255,0)');
-    g.fillStyle = r;
+    glow(g, 32, 32, 32, 'rgba(170,215,255,.85)', 'rgba(170,215,255,0)');
     g.fillRect(0, 0, 64, 64);
   }
   monitorGlow = c;
   return c;
 }
 
-/**
- * Over the office, in world space: while the lights are on, soft bands of light falling from the
- * windows; after hours, the floor lights dimmed and every cubicle lit by its monitor.
- */
-function sky(p: Paint, bounds: { x0: number; y0: number; x1: number; y1: number }, _cores: Pt[], places: Pt[]) {
+function sky(p: Paint, bounds: Rect, _cores: Pt[], places: Pt[]) {
   const { ctx, iso } = p;
   const t = p.t();
-  const n = night();
+  const n = nightAt(localHour(), 5.5, 7, 21, 23);
   if (n < 1) {
     const w = bounds.x1 - bounds.x0, h = bounds.y1 - bounds.y0;
     ctx.fillStyle = `rgba(255,246,214,${0.07 * (1 - n) * (0.8 + 0.2 * Math.sin(t * 0.3))})`;
@@ -523,8 +448,7 @@ function sky(p: Paint, bounds: { x0: number; y0: number; x1: number; y1: number 
     ctx.fill();
   }
   if (n <= 0) return;
-  ctx.fillStyle = `rgba(18,26,60,${0.4 * n})`;
-  ctx.fillRect(-1e5, -1e5, 2e5, 2e5);
+  tint(ctx, `rgba(18,26,60,${0.4 * n})`);
   const g = glowSprite();
   ctx.save();
   ctx.globalAlpha = 0.55 * n;
@@ -535,23 +459,14 @@ function sky(p: Paint, bounds: { x0: number; y0: number; x1: number; y1: number 
   ctx.restore();
 }
 
-/** Column layout: a glass skybridge between a computer's stacked floors. */
 function bridge(p: Paint, a: Pt, b: Pt) {
-  const { ctx, poly } = p;
   const { deck } = drawDeck(p, a, b, '#c7b99f');
-  poly([deck[3], deck[2], { x: deck[2].x, y: deck[2].y + 5 }, { x: deck[3].x, y: deck[3].y + 5 }], '#9aa3ad');
-  const up = (q: Pt) => ({ x: q.x, y: q.y - 11 });
-  poly([deck[0], deck[1], up(deck[1]), up(deck[0])], 'rgba(170,210,240,.45)');
-  poly([deck[3], deck[2], up(deck[2]), up(deck[3])], 'rgba(170,210,240,.4)');
-  ctx.strokeStyle = '#8b97a4';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(deck[0].x, deck[0].y - 11); ctx.lineTo(deck[1].x, deck[1].y - 11);
-  ctx.moveTo(deck[3].x, deck[3].y - 11); ctx.lineTo(deck[2].x, deck[2].y - 11);
-  ctx.stroke();
+  panel(p, deck[3], deck[2], 0, 5, '#9aa3ad');
+  panel(p, deck[0], deck[1], 0, -11, 'rgba(170,210,240,.45)');
+  panel(p, deck[3], deck[2], 0, -11, 'rgba(170,210,240,.4)');
+  rails(p.ctx, deck, 11, '#8b97a4', 1.6);
 }
 
-/** A working unit carries a stuffed folder to the copier. */
 function carry(p: Paint, _s: Slot, x: number, y: number, flip: boolean) {
   const img = sprite('c_folder');
   if (img) stand(p.ctx, img, x, y + 10, 15, { rot: flip ? 0.25 : -0.25, flip });
