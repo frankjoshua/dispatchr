@@ -2,6 +2,7 @@
 // reported `inference.model` (provider, or a provider-qualified model id, or a clear model prefix
 // when provider was not reported). Never guessed from the agent's runtime kind alone.
 
+import { fnv1a } from './hash';
 import type { Agent } from './types';
 
 export interface ServiceLook {
@@ -26,41 +27,21 @@ export const KNOWN_SERVICES: Record<string, ServiceLook> = {
 };
 
 const ALIASES: Record<string, string> = {
-  anthropic: 'anthropic',
   claudeagent: 'anthropic',
   'claude-code': 'anthropic',
   claude: 'anthropic',
-  openai: 'openai',
-  'openai-codex': 'openai',
   codex: 'openai',
-  google: 'google',
-  'google-ai': 'google',
-  'google-ai-ultra': 'google',
-  'google-ai-studio': 'google',
-  'google-gemini-cli': 'google',
   gemini: 'google',
-  openrouter: 'openrouter',
-  xai: 'xai',
   'x-ai': 'xai',
-  deepseek: 'deepseek',
-  bedrock: 'bedrock',
   'amazon-bedrock': 'bedrock',
-  vertex: 'vertex',
   'google-vertex': 'vertex',
-  ollama: 'ollama',
 };
 
 const EXTRA_COLORS = ['#c084fc', '#f472b6', '#2dd4bf', '#fb923c', '#38bdf8', '#a3e635'];
 
-function hashColor(id: string): string {
-  let h = 2166136261;
-  for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return EXTRA_COLORS[(h >>> 0) % EXTRA_COLORS.length];
-}
-
 function canonical(raw: string): string | null {
   const clean = raw.trim().toLowerCase();
-  if (!clean) return null;
+  if (Object.hasOwn(KNOWN_SERVICES, clean)) return clean;
   if (Object.hasOwn(ALIASES, clean)) return ALIASES[clean];
   // T3 reports the provider instance, which can include a profile suffix.
   if (clean.startsWith('google-') || /^antigravity(?:$|[_-])/.test(clean)) return 'google';
@@ -72,12 +53,11 @@ function canonical(raw: string): string | null {
 /** A service look for any canonical or custom service id (used by filters for 0-count remembered choices too). */
 export function serviceById(id: string): ServiceLook {
   const key = id.trim().toLowerCase();
-  if (Object.hasOwn(KNOWN_SERVICES, key)) return KNOWN_SERVICES[key];
   const mapped = canonical(key);
-  if (mapped && Object.hasOwn(KNOWN_SERVICES, mapped)) return KNOWN_SERVICES[mapped];
+  if (mapped) return KNOWN_SERVICES[mapped];
   const label = key.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
   const glyph = (key.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
-  return { id: key, label: label || id, glyph, color: hashColor(key) };
+  return { id: key, label: label || id, glyph, color: EXTRA_COLORS[fnv1a(key) % EXTRA_COLORS.length] };
 }
 
 function fromModelPrefix(rawModel: string): string | null {
@@ -106,20 +86,12 @@ export function serviceOf(agent: Pick<Agent, 'inference'>): ServiceLook | null {
   const model = agent.inference?.model;
   if (!model) return null;
   const provider = model.provider?.trim() ?? '';
-  if (provider) {
-    const known = canonical(provider);
-    if (known) return KNOWN_SERVICES[known];
-    // Gateway or custom provider (e.g. `custom-gateway` running `openai-codex/gpt-6.2-sol`): check the model's prefix.
-
-    if (model.id) {
-      const qualified = model.id.includes('/') ? fromModelPrefix(model.id) : null;
-      if (qualified) return KNOWN_SERVICES[qualified];
-    }
-    return serviceById(provider);
-  }
-  if (model.id) {
+  const known = canonical(provider);
+  if (known) return KNOWN_SERVICES[known];
+  // A qualified id can identify a service behind a custom gateway. A bare model name cannot override it.
+  if (model.id && (!provider || model.id.includes('/'))) {
     const inferred = fromModelPrefix(model.id);
     if (inferred) return KNOWN_SERVICES[inferred];
   }
-  return null;
+  return provider ? serviceById(provider) : null;
 }

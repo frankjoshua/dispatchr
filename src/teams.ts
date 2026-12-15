@@ -1,5 +1,18 @@
 import type { Agent } from './types';
 
+/** Groups in encounter order, omitting agents without a key. */
+export function groupAgents(agents: Iterable<Agent>, keyOf: (a: Agent) => string | undefined): Map<string, Agent[]> {
+  const groups = new Map<string, Agent[]>();
+  for (const a of agents) {
+    const key = keyOf(a);
+    if (key === undefined) continue;
+    const group = groups.get(key);
+    if (group) group.push(a);
+    else groups.set(key, [a]);
+  }
+  return groups;
+}
+
 export interface Team {
   /** Who leads it; null for the whole group. */
   manager: Agent | null;
@@ -23,11 +36,10 @@ export function teamMembers(t: Team): Agent[] {
 export function buildTeams(members: Agent[], managerOf: (a: Agent) => Agent | undefined): Team {
   const byName = [...members].sort((a, b) => a.name.localeCompare(b.name));
   const here = new Set(members.map((a) => a.id));
-  const under = new Map<string, Agent[]>();
-  for (const a of byName) {
+  const under = groupAgents(byName, (a) => {
     const m = managerOf(a);
-    if (m && here.has(m.id)) under.set(m.id, [...(under.get(m.id) ?? []), a]);
-  }
+    return m && here.has(m.id) ? m.id : undefined;
+  });
   const seen = new Set<string>();
   const build = (manager: Agent | null, list: Agent[]): Team => {
     const team: Team = { manager, agents: manager ? [manager] : [], teams: [] };

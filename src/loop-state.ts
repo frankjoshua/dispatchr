@@ -2,38 +2,33 @@
 // (API-GAPS.md #7). Old visit logs migrate into the order only; they never restrict which agents can
 // enter navigation.
 
-import { isObj } from './data';
+import { isObj, obj, strings } from './data';
+import { readJson, saveJson } from './storage';
 import { jumpLoop, workingLoop } from './loop';
 
 /** Named for the visit logs it once held; kept so saved loops survive. */
 const KEY = 'dispatchr.visits';
 interface LoopState { order: string[]; current: string | null; dismissed: Set<string> }
-const strings = (value: unknown): string[] => Array.isArray(value)
-  ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : [];
 
 function load(): LoopState {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    const saved = isObj(value) ? value : {};
-    const raw = Array.isArray(value) ? value : saved.visits;
-    const legacy = Array.isArray(raw) ? raw.filter((v): v is { id: string; at: number } =>
-      isObj(v) && typeof v.id === 'string' && typeof v.at === 'number' && Number.isFinite(v.at))
-      .sort((a, b) => a.at - b.at) : [];
-    return {
-      order: [...new Set([...strings(saved.order), ...legacy.map((v) => v.id)])],
-      current: typeof saved.current === 'string' ? saved.current : legacy.at(-1)?.id ?? null,
-      dismissed: new Set(strings(saved.dismissed)),
-    };
-  } catch {
-    return { order: [], current: null, dismissed: new Set() };
-  }
+  const value = readJson(KEY);
+  const saved = obj(value);
+  const raw = Array.isArray(value) ? value : saved.visits;
+  const legacy = Array.isArray(raw) ? raw.filter((v): v is { id: string; at: number } =>
+    isObj(v) && typeof v.id === 'string' && typeof v.at === 'number' && Number.isFinite(v.at))
+    .sort((a, b) => a.at - b.at) : [];
+  return {
+    order: [...new Set([...strings(saved.order), ...legacy.map((v) => v.id)])],
+    current: typeof saved.current === 'string' ? saved.current : legacy.at(-1)?.id ?? null,
+    dismissed: new Set(strings(saved.dismissed)),
+  };
 }
 
 let { order, current, dismissed } = load();
 const listeners = new Set<() => void>();
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ order, current, dismissed: [...dismissed] })); } catch { /* private mode: not remembered */ }
+  saveJson(KEY, { order, current, dismissed: [...dismissed] });
   for (const fn of listeners) fn();
 }
 
@@ -61,7 +56,9 @@ export const loopState = {
   },
   /** Next/Previous/Fast forward and restored page selections do not reorder known stops. `candidates` as for `jump`. */
   step(id: string, candidates: Iterable<string>) {
-    arrive(id, [...new Set([...workingLoop(candidates, order), id])]);
+    const next = workingLoop(candidates, order);
+    if (!next.includes(id)) next.push(id);
+    arrive(id, next);
   },
   /** Hide this stop until a deliberate visit, without changing its place in the sequence. */
   forget(id: string) {

@@ -1,7 +1,7 @@
 import type { Agent } from './types';
 import { glob, type Glob } from './badges';
-
-export type CharacterId = 'omp' | 'claude' | 'codex' | 'pi' | 'fable' | 'astra' | 'neon' | 'terra';
+import { isObj } from './data';
+import { fnv1a } from './hash';
 
 export const CHARACTERS = [
   { id: 'omp', label: 'Blue shirt', appearance: 'Blue shirt and folder' },
@@ -12,14 +12,15 @@ export const CHARACTERS = [
   { id: 'astra', label: 'Gold blazer', appearance: 'Gold blazer, dark turtleneck and star pin' },
   { id: 'neon', label: 'Teal jacket', appearance: 'Teal jacket, magenta trim and glasses' },
   { id: 'terra', label: 'Coral sweater', appearance: 'Coral sweater, white collar and clipboard' },
-] as const satisfies readonly { id: CharacterId; label: string; appearance: string }[];
+] as const;
+
+export type CharacterId = (typeof CHARACTERS)[number]['id'];
+const ids = new Set<string>(CHARACTERS.map((entry) => entry.id));
+const isCharacter = (value: unknown): value is CharacterId => typeof value === 'string' && ids.has(value);
 
 /** A finite sprite identity; unrecognized runtimes keep the baseline graphic. */
 export function characterIdFor(value: string): CharacterId {
-  switch (value) {
-    case 'omp': case 'claude': case 'codex': case 'pi': case 'fable': case 'astra': case 'neon': case 'terra': return value;
-    default: return 'omp';
-  }
+  return isCharacter(value) ? value : 'omp';
 }
 
 export interface CharacterRule {
@@ -32,11 +33,11 @@ export function parseCharacterRules(value: unknown): CharacterRule[] | null {
   if (!Array.isArray(value) || value.length > 64) return null;
   const rules: CharacterRule[] = [];
   for (const entry of value) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
-    const { pattern, character } = entry as Record<string, unknown>;
+    if (!isObj(entry)) return null;
+    const { pattern, character } = entry;
     if (typeof pattern !== 'string' || pattern.length > 160 || !pattern.trim()) return null;
-    if (typeof character !== 'string' || (character !== 'runtime' && !CHARACTERS.some((item) => item.id === character))) return null;
-    rules.push({ pattern: pattern.trim().toLowerCase(), character: character as CharacterRule['character'] });
+    if (character !== 'runtime' && !isCharacter(character)) return null;
+    rules.push({ pattern: pattern.trim().toLowerCase(), character });
   }
   return rules;
 }
@@ -93,15 +94,20 @@ const FLAGSHIP_HINT = /(?:^|[-_.])(?:ultra|frontier|flagship|heavy|max|pro|reaso
 const COMPACT_HINT = /(?:^|[-_.])(?:small|micro|instant|air|speed|turbo|[1-9]b)(?:$|[-_.])/;
 const FLAGSHIP_CAST: readonly CharacterId[] = ['astra', 'fable'];
 
+function preset(label: string, kind: CharacterId, pattern: RegExp) {
+  const { appearance } = CHARACTERS.find((entry) => entry.id === kind)!;
+  return { label, kind, appearance, patterns: [pattern] } as const;
+}
+
 export const MODEL_PRESETS = [
-  { label: 'Astra', kind: 'astra', appearance: 'Gold blazer, dark turtleneck and star pin', patterns: [ASTRA] },
-  { label: 'Fable', kind: 'fable', appearance: 'Burgundy waistcoat, gold accents and silver hair', patterns: [FABLE] },
-  { label: 'Opus', kind: 'claude', appearance: 'Orange cardigan and glasses', patterns: [OPUS] },
-  { label: 'Sonnet', kind: 'pi', appearance: 'Purple sweater and headset', patterns: [SONNET] },
-  { label: 'Sol', kind: 'omp', appearance: 'Blue shirt and folder', patterns: [SOL] },
-  { label: 'Terra / Fast', kind: 'terra', appearance: 'Coral sweater, white collar and clipboard', patterns: [COMPACT] },
-  { label: 'Neon / Gemini', kind: 'neon', appearance: 'Teal jacket, magenta trim and glasses', patterns: [NEON] },
-  { label: 'GPT / Codex', kind: 'codex', appearance: 'Green hoodie and laptop', patterns: [GPT] },
+  preset('Astra', 'astra', ASTRA),
+  preset('Fable', 'fable', FABLE),
+  preset('Opus', 'claude', OPUS),
+  preset('Sonnet', 'pi', SONNET),
+  preset('Sol', 'omp', SOL),
+  preset('Terra / Fast', 'terra', COMPACT),
+  preset('Neon / Gemini', 'neon', NEON),
+  preset('GPT / Codex', 'codex', GPT),
 ] as const;
 
 /**
@@ -109,15 +115,9 @@ export const MODEL_PRESETS = [
  * (`gpt-7.0-nova` → `gpt-7.1-nova`) keep the same automatic character.
  */
 export function modelFamily(id: string): string {
-  const tokens = id.trim().toLowerCase().split(/[-_./]+/).filter(Boolean);
-  const named = tokens.filter((t) => !/^(?:v?\d+(?:\.\d+)*|\d{6,8}|latest|preview|exp|beta|alpha)$/.test(t));
-  return named.join('-') || id.trim().toLowerCase();
-}
-
-function fnv1a(s: string): number {
-  let h = 2166136261;
-  for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return h >>> 0;
+  const normalized = id.trim().toLowerCase();
+  const named = normalized.split(/[-_./]+/).filter((t) => t && !/^(?:v?\d+|latest|preview|exp|beta|alpha)$/.test(t));
+  return named.join('-') || normalized;
 }
 
 /** Deterministic character for an unrecognized reported model so new models never collapse into a blank default. */

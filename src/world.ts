@@ -1,6 +1,7 @@
 import { spaceColor } from './format';
 import { store } from './store';
-import type { Team } from './teams';
+import { groupAgents, type Team } from './teams';
+import { fnv1a } from './hash';
 import type { Agent, RNode } from './types';
 import { castFor, effortTier, type EffortTier } from './inference';
 import { characterSettings } from './character-settings';
@@ -112,11 +113,7 @@ interface Placing {
 
 interface Group { id: string; name: string; slug: string; box: Box; w: number; d: number }
 
-function hash(s: string): number {
-  let h = 2166136261;
-  for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return (h >>> 0) / 4294967296;
-}
+const hash = (s: string) => fnv1a(s) / 4294967296;
 
 function segmentDistance(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
@@ -197,8 +194,7 @@ function teamBox(t: Team): Box {
 }
 
 function groupsOf(agents: Agent[]): Group[] {
-  const bySpace = new Map<string, Agent[]>();
-  for (const a of agents) bySpace.set(a.space_id, [...(bySpace.get(a.space_id) ?? []), a]);
+  const bySpace = groupAgents(agents, (a) => a.space_id);
   return [...bySpace.entries()].map(([id, members]) => {
     const space = store.spaces.get(id);
     const slug = space?.slug ?? members[0].space_slug;
@@ -221,8 +217,7 @@ const geometry = new Map<string, { key: string; routes: Map<string, Pt[]>; decor
 
 /** `skip`: agents left off the map (packed away, see map.ts); their computers still show. */
 export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set()): World {
-  const byNode = new Map<string, Agent[]>();
-  for (const a of store.agents.values()) if (!skip.has(a.id)) byNode.set(a.node_id, [...(byNode.get(a.node_id) ?? []), a]);
+  const byNode = groupAgents(store.agents.values(), (a) => skip.has(a.id) ? undefined : a.node_id);
   // Computers without agents still show (empty islands): they are part of what rostr knows. With a
   // filter, store.nodes holds only computers with an agent that passes, so none are empty.
   for (const n of store.nodes.values()) if (!byNode.has(n.id)) byNode.set(n.id, []);

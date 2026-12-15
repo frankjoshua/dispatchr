@@ -1,4 +1,5 @@
 import { obj, str, tokenList } from './data';
+import { fnv1a } from './hash';
 import { coreName, namePieces, splitCopy } from './nameplate';
 import { store } from './store';
 import { pal } from './theme';
@@ -104,10 +105,8 @@ function linkRank(name: string): number {
 
 // A space keeps its colour across sessions and new spaces: hashed from its slug.
 export function spaceColor(slug: string): string {
-  let h = 2166136261;
-  for (const ch of slug) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   const spaces = pal().spaces;
-  return spaces[(h >>> 0) % spaces.length];
+  return spaces[fnv1a(slug) % spaces.length];
 }
 
 export function rgba(hex: string, a: number): string {

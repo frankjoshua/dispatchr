@@ -17,7 +17,7 @@ import { badgeLook, badgesFor, coalesce, iconName, type Badge } from './badges';
 import { iconSvg } from './icons';
 import { hasOwnTab, openLink, type AgentLink, type Tab } from './tabs';
 import { store } from './store';
-import { teamMembers } from './teams';
+import { groupAgents, teamMembers } from './teams';
 import { byRecency, foldQuiet, isQuiet, type Item } from './presence';
 import { presence } from './presence-state';
 import { DIMMEST } from './recency';
@@ -453,11 +453,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
       return;
     }
     const at = presence.at;
-    const groups = new Map<string, Agent[]>();
-    for (const a of agents) {
-      const key = `${a.node_id}/${a.space_id}`;
-      groups.set(key, [...(groups.get(key) ?? []), a]);
-    }
+    const groups = groupAgents(agents, (a) => `${a.node_id}/${a.space_id}`);
     const recency = (list: Agent[]) => Math.max(-Infinity, ...list.map((a) => at(a) ?? -Infinity));
     const titled = [...groups].map(([key, list]) => {
       const space = store.spaces.get(list[0].space_id);

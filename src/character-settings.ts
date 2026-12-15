@@ -12,12 +12,9 @@ function readRules(): CharacterRule[] {
   return rules;
 }
 
-function loadRules(): CharacterRule[] {
-  try { return readRules(); } catch { return []; }
-}
-
 /** Replaced whole so character resolution never observes a partially edited draft. */
-export const characterSettings: { rules: readonly CharacterRule[] } = { rules: loadRules() };
+export const characterSettings: { rules: readonly CharacterRule[] } = { rules: [] };
+reloadCharacterSettings();
 
 export function reloadCharacterSettings(): boolean {
   try {

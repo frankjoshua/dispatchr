@@ -75,7 +75,7 @@ export function usageBlock(agentId: string): string {
     // Nothing spent yet, or a kind of agent whose spend is not read: the line is true of both.
     return `<div class="usage"><h3>SPEND · CURRENT SESSION</h3><p class="dim">${u?.session ? 'no spend reported for this session' : 'no session with usage'}</p></div>`;
   }
-  const roleRows = ROLES.filter((r) => u.roles.has(r)).map((r) => {
+  const roleRows = ROLES.map((r) => {
     const s = u.roles.get(r);
     if (!s) return '';
     const names = [...s.names.entries()].sort((a, b) => b[1].cost - a[1].cost).map(([n]) => n);
@@ -145,7 +145,7 @@ export function ledger(selected: string | null): string {
     <table class="mini ledger-t">
       <thead><tr><th>agent</th>${ROLES.map((r) => `<th class="r" title="${r}"><i class="sw" style="background:${roleColor(r)}"></i>${r.slice(0, 3)}</th>`).join('')}<th class="r">total</th></tr></thead>
       <tbody>${rows.map(({ a, u }) => `<tr data-id="${esc(a.id)}" data-k="${esc(a.id)}" tabindex="0" class="${a.id === selected ? 'sel' : ''}${u && u.cost > 0 ? '' : ' none'}">
-        <td class="nm" title="${esc(a.name)} · ${silentIds.has(a.id) ? 'spend not reported' : `${u ? pct(usage.share(a.id)) : '0%'} of spend`}">${esc(a.name)}</td>
+        <td class="nm" title="${esc(a.name)} · ${silentIds.has(a.id) ? 'spend not reported' : `${u ? pct(usage.share(a.id, total.cost)) : '0%'} of spend`}">${esc(a.name)}</td>
         ${ROLES.map((r) => cell(u?.roles.get(r))).join('')}
         <td class="r m">${u && u.cost > 0 ? short(u) : '<span class="dim">—</span>'}</td></tr>`).join('')}</tbody>
     </table>

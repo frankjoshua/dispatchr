@@ -1,3 +1,5 @@
+import { obj, strings } from './data';
+import { readJson, saveJson } from './storage';
 import { serviceById, serviceOf } from './service';
 import type { Agent } from './types';
 
@@ -8,20 +10,17 @@ import type { Agent } from './types';
 
 const KEY = 'dispatchr.filter';
 
-export const filter = { spaces: new Set<string>(), tags: new Set<string>(), services: new Set<string>() };
-
 function load() {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
-    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
-    filter.spaces = new Set(strings(o.spaces));
-    filter.tags = new Set(strings(o.tags));
+  const saved = obj(readJson(KEY));
+  return {
+    spaces: new Set(strings(saved.spaces)),
+    tags: new Set(strings(saved.tags)),
     // A previously unknown provider may now belong to a named service.
-    filter.services = new Set(strings(o.services).map((id) => serviceById(id).id));
-  } catch { /* nothing remembered */ }
+    services: new Set(strings(saved.services).map((id) => serviceById(id).id)),
+  };
 }
-load();
+
+export const filter = load();
 
 export const filterActive = () => filter.spaces.size > 0 || filter.tags.size > 0 || filter.services.size > 0;
 
@@ -58,8 +57,6 @@ export function facets(
 }
 
 export function saveFilter() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify({ spaces: [...filter.spaces], tags: [...filter.tags], services: [...filter.services] }));
-  } catch { /* private mode */ }
+  saveJson(KEY, { spaces: [...filter.spaces], tags: [...filter.tags], services: [...filter.services] });
 }
 
