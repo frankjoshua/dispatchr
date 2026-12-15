@@ -1,16 +1,9 @@
 import { parseCharacterRules, type CharacterRule } from './inference';
+import { saveRules } from './storage';
 
 const KEY = 'dispatchr.model-characters';
 // Undefined means we could not read a valid baseline, so must not replace saved data.
 let storedValue: string | null | undefined;
-
-function readRules(): CharacterRule[] {
-  const raw = localStorage.getItem(KEY);
-  const rules = parseCharacterRules(JSON.parse(raw ?? '[]'));
-  if (!rules) throw new TypeError('Invalid saved model character rules');
-  storedValue = raw;
-  return rules;
-}
 
 /** Replaced whole so character resolution never observes a partially edited draft. */
 export const characterSettings: { rules: readonly CharacterRule[] } = { rules: [] };
@@ -18,7 +11,11 @@ reloadCharacterSettings();
 
 export function reloadCharacterSettings(): boolean {
   try {
-    characterSettings.rules = readRules();
+    const raw = localStorage.getItem(KEY);
+    const rules = parseCharacterRules(JSON.parse(raw ?? '[]'));
+    if (!rules) return false;
+    storedValue = raw;
+    characterSettings.rules = rules;
     return true;
   } catch {
     return false;
@@ -28,22 +25,13 @@ export function reloadCharacterSettings(): boolean {
 export function setCharacterRules(value: readonly CharacterRule[]): 'saved' | 'conflict' | 'unavailable' {
   const rules = parseCharacterRules(value);
   if (!rules) return 'unavailable';
-  try {
-    if (storedValue === undefined) {
-      characterSettings.rules = rules;
-      return 'unavailable';
-    }
-    if (localStorage.getItem(KEY) !== storedValue) return 'conflict';
-    const json = JSON.stringify(rules);
-    localStorage.setItem(KEY, json);
-    storedValue = json;
-    characterSettings.rules = rules;
-    return 'saved';
-  } catch {
-    // The viewer can still use their choice in this tab without claiming it was persisted.
-    characterSettings.rules = rules;
-    return 'unavailable';
-  }
+  const result = saveRules(KEY, storedValue, rules);
+  if (result === 'conflict') return result;
+  // Unlike badges, characters can still apply in this tab when persistence fails.
+  characterSettings.rules = rules;
+  if (result === 'unavailable') return result;
+  storedValue = result.json;
+  return 'saved';
 }
 
 export function onCharacterStorageChange(fn: () => void): void {

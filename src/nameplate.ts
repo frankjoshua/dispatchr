@@ -1,8 +1,3 @@
-// Agent names (GLOSSARY: short name, name plate): listed as the core (coreName), cut to fit with its copy
-// number kept (oneLine, splitCopy); the selected agent's, on the map and in the units list, is its whole
-// name, broken after non-alphanumeric characters (namePieces, wrapName). On the map, who carries a plate
-// and whose goes on top (plateShown, plateRank).
-
 const PIECES = /[\p{L}\p{N}]*[^\p{L}\p{N}]*/gu;
 const TRAILING_SEPARATORS = /[^\p{L}\p{N}]+$/u;
 /** Kinds of change a branch-style name starts with (Conventional Commits): what kind, not which. */
@@ -15,7 +10,6 @@ const COPY = /[^\p{L}\p{N}]\p{N}{1,2}$/u;
 /** From this zoom every agent carries its name plate. */
 export const NAMES_ZOOM = 0.5;
 
-/** Whether an agent carries its name plate at zoom `z`: at any zoom when loud (looked at, blocked, flashing), working or among the most recent; everyone from NAMES_ZOOM. */
 export function plateShown(status: string, loud: boolean, recent: boolean, z: number): boolean {
   return loud || recent || status === 'working' || z >= NAMES_ZOOM;
 }
@@ -30,17 +24,12 @@ export function namePieces(name: string): string[] {
   return (name.match(PIECES) ?? []).filter(Boolean);
 }
 
-/** `text` and the copy number it ends with, if any (`strict-metrics-2` → `strict-metrics`, `-2`). */
 export function splitCopy(text: string): [string, string] {
   const copy = text.match(COPY)?.[0] ?? '';
   return [text.slice(0, text.length - copy.length), copy];
 }
 
-/**
- * The part of a name that tells agents apart: without a leading kind of change (`feat-`, `fix-`, `ci-`…)
- * or a tracker ID (`868abcd0j`), so `fix-ios-screenshot-868abcd6e-2` is `ios-screenshot-2`. A name
- * that would be left with nothing is kept whole.
- */
+/** Strip a change kind and tracker id but keep copy suffixes. Never return an empty core for a nonempty name. */
 export function coreName(name: string): string {
   const pieces = namePieces(name);
   const word = (piece: string) => piece.replace(TRAILING_SEPARATORS, '');
@@ -50,10 +39,7 @@ export function coreName(name: string): string {
   return core.replace(TRAILING_SEPARATORS, '') || name;
 }
 
-/**
- * `text` on one line no wider than `max` (by `width`): cut with `…`, on a whole word when that keeps
- * most of the line, a copy number at the end kept after the `…` (`strict-metrics…-2`).
- */
+/** Prefer a word boundary when truncating, preserving the copy suffix after the ellipsis. */
 export function oneLine(text: string, max: number, width: (s: string) => number): string {
   if (width(text) <= max) return text;
   const [rest, copy] = splitCopy(text);
@@ -68,11 +54,7 @@ export function oneLine(text: string, max: number, width: (s: string) => number)
   return (head.replace(TRAILING_SEPARATORS, '') || head) + tail;
 }
 
-/**
- * A name as lines no wider than `max` (by `width`): broken after the non-alphanumeric characters it
- * contains (`feat-port-noise` → `feat-port-` / `noise`), each line as full as it fits. A run with
- * nothing to break at that is wider than a line by itself is cut where it overflows.
- */
+/** Wrap after separators; split an overwide fragment only if it cannot fit on its own line. */
 export function wrapName(name: string, max: number, width: (s: string) => number): string[] {
   const lines: string[] = [];
   let line = '';

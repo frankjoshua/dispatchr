@@ -1,8 +1,4 @@
-// The loop bar: the working loop (loop.ts) along the bottom of the map, each agent's status and short
-// name over the badges it carries, the selected agent marked. Names stay short even when selected, so
-// the bar holds still as you move through it. A tap on an agent goes there; ‹ and › (or , and .) step
-// round, » (or >) fast-forwards round the loop to the next agent that needs attention (attention.ts),
-// its tooltip naming that agent and why; an agent's × or a middle-click takes it out of the loop.
+// Keep short names even for the selected stop so the strip does not shift during navigation.
 
 import { attentionReason, nextNeeding } from './attention';
 import { esc, shortNameHtml, statusIcon, statusOf } from './format';
@@ -16,18 +12,13 @@ import type { Agent } from './types';
 import './loop-bar.css';
 
 export interface LoopBar {
-  /** Redraws the bar from the loop, the selection and the agents' state. */
   render(): void;
-  /** Next (1) or Previous (-1) round the loop. */
   step(dir: 1 | -1): void;
-  /** On round the loop to the next agent that needs attention. */
   fastForward(): void;
 }
 
 export interface LoopBarHost {
-  /** The selected agent: stepping starts there when it is in the loop. */
   selected(): string | null;
-  /** An agent's badges as pills (the units list's). */
   pills(a: Agent): string;
   /** Goes to an agent; direct choices reorder, Next/Previous/Fast forward only step. */
   go(id: string, move: LoopMove): void;
@@ -51,7 +42,6 @@ export function mountLoopBar(el: HTMLElement, host: LoopBarHost): LoopBar {
     const selected = host.selected();
     return selected && loop.includes(selected) ? selected : loopState.current;
   };
-  /** The same reported status and ruled alarm badges the UI shows, independently of sleep. */
   const reasonOf = (id: string) => {
     const a = store.agents.get(id);
     return a ? attentionReason(a.status, presence.badges.get(id) ?? []) : null;

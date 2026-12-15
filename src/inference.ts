@@ -113,17 +113,13 @@ export const MODEL_PRESETS = [
   preset('GPT / Codex', 'codex', GPT),
 ] as const;
 
-/**
- * Strips version numbers and date stamps from a model basename so future versions of the same family
- * (`gpt-7.0-nova` → `gpt-7.1-nova`) keep the same automatic character.
- */
+/** Version changes within a family must not change the automatic character. */
 export function modelFamily(id: string): string {
   const normalized = id.trim().toLowerCase();
   const named = normalized.split(/[-_./]+/).filter((t) => t && !/^(?:v?\d+|latest|preview|exp|beta|alpha)$/.test(t));
   return named.join('-') || normalized;
 }
 
-/** Deterministic character for an unrecognized reported model so new models never collapse into a blank default. */
 function autoCast(id: string): CharacterId {
   const family = modelFamily(id);
   const h = fnv1a(family);
@@ -132,7 +128,6 @@ function autoCast(id: string): CharacterId {
   return CHARACTERS[h % CHARACTERS.length].id;
 }
 
-/** Viewer rules take precedence over model presets; unrecognized reported models get a stable automatic character. */
 export function castFor(agent: Pick<Agent, 'kind' | 'inference'>, rules: readonly CharacterRule[] = NO_RULES): string {
   const raw = agent.inference?.model?.id;
   if (!raw?.trim()) return agent.kind;

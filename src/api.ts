@@ -36,14 +36,9 @@ export const api = {
         if (err instanceof ApiError && err.status === 403) return { state: 'forbidden' };
         throw err;
       }),
-  /** Who rostr takes the viewer for: the Tailscale login's person, or the proxy's token. */
   me: () => get<Me>('/v1/me'),
-  // One page of the log in seq order; `next` is the last seq scanned (resume from it even if all hidden).
   events: (since: number, limit = 1000) =>
     get<{ events: RostrEvent[]; next: number }>(`/v1/events?since=${since}&limit=${limit}`),
-  // Summed usage buckets of the agents this token can see. `by` names the row keys. null: this rostr
-  // has no usage API (404). 'too-many': the answer would be more rows than rostr serves at once
-  // (`too_many_rows`), so the request has to be narrowed.
   usage: (q: { from?: string; to?: string; agent?: string; by: string }) =>
     get<UsagePage>(`/v1/usage?${new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => !!e[1]))}`)
       .catch((err: unknown) => {
@@ -56,10 +51,7 @@ export const api = {
 
 const SILENT_MS = 60_000; // rostr pings every 25 s
 
-// GET /v1/stream over fetch, since EventSource cannot send headers (the dev proxy adds them today, a
-// hosted build may not). Calls onOpen once the response is up, yields each log event and usage frame,
-// and returns when the server closes the stream. A stream silent for SILENT_MS is taken for dead (a
-// sleeping laptop, a changed network) and throws; however it ends, the connection is closed.
+// Read the stream directly so a missing heartbeat can abort the request, including after laptop sleep.
 async function* stream(since: number, onOpen: () => void): AsyncGenerator<StreamItem> {
   const ctrl = new AbortController();
   let watchdog: ReturnType<typeof setTimeout> | undefined;

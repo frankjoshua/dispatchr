@@ -1,20 +1,14 @@
-// Viewer settings, remembered per browser. The theme has its own picker (theme.ts); everything else
-// lives in the ⚙ menu, badge rules in its Badges editor.
-
 import { DEFAULT_ARTIFACT_RULE, DEFAULT_SCHEDULE_RULE, parseRules, type BadgeRule, type BadgeRuleSet } from './badges';
 import { obj, strings } from './data';
-import { readJson, saveJson } from './storage';
+import { readJson, saveJson, saveRules } from './storage';
 
 export interface Settings {
   /** Show the host's pane or thread label under the name plate. */
   mapDetails: boolean;
-  /** Service marker (Anthropic, OpenAI, Google, …) on map name plates and roster rows. */
   showService: boolean;
-  /** Agents dim the longer they have been quiet, relative to the others (recency.ts). */
   dimQuiet: boolean;
   /** Pack long-quiet agents off the map and units list; search still finds them. */
   packQuiet: boolean;
-  /** Idle or done agents quiet for over an hour show only their place, not their character (presence.ts sleeps). */
   hideSleepers: boolean;
   /** Restrict navigation to done, blocked and ruled-alarm agents; never to recent visits. */
   navigationAttentionOnly: boolean;
@@ -38,7 +32,6 @@ export function setSetting<K extends keyof Settings>(key: K, value: Settings[K])
   saveJson(KEY, settings);
 }
 
-// ─── badge rules (badges.ts): how this viewer shows agents' tokens; none until they add some
 
 const BADGE_KEYS = { rules: 'dispatchr.badges', artifacts: 'dispatchr.artifacts.badge', schedules: 'dispatchr.schedules.badge' } as const;
 type BadgeKind = keyof typeof BADGE_KEYS;
@@ -68,7 +61,6 @@ function readBadgeSettings(): BadgeRuleSet {
 export const badges: BadgeRuleSet = { rules: [], artifacts: { ...DEFAULT_ARTIFACT_RULE }, schedules: { ...DEFAULT_SCHEDULE_RULE } };
 reloadBadgeSettings();
 
-/** Refresh when opening the editor, including edits saved by another tab since this one loaded. */
 export function reloadBadgeSettings(): boolean {
   try {
     Object.assign(badges, readBadgeSettings());
@@ -85,16 +77,10 @@ export function onBadgeStorageChange(fn: () => void) {
 }
 
 function saveBadgeValue(kind: BadgeKind, value: BadgeRule | readonly BadgeRule[]): BadgeSaveResult {
-  try {
-    if (!storedBadgeValues.has(kind)) return 'unavailable';
-    if (localStorage.getItem(BADGE_KEYS[kind]) !== storedBadgeValues.get(kind)) return 'conflict';
-    const json = JSON.stringify(value);
-    localStorage.setItem(BADGE_KEYS[kind], json);
-    storedBadgeValues.set(kind, json);
-    return 'saved';
-  } catch {
-    return 'unavailable';
-  }
+  const result = saveRules(BADGE_KEYS[kind], storedBadgeValues.get(kind), value);
+  if (typeof result === 'string') return result;
+  storedBadgeValues.set(kind, result.json);
+  return 'saved';
 }
 
 export function setBadgeRules(rules: BadgeRule[]): BadgeSaveResult {
@@ -110,29 +96,15 @@ export function setCountRule(kind: CountKind, rule: BadgeRule): BadgeSaveResult 
   return result;
 }
 
-// ─── folds: sets of keys, each toggled and remembered
-
-function toggleKey(keys: Set<string>, storageKey: string, key: string) {
-  if (!keys.delete(key)) keys.add(key);
-  saveJson(storageKey, [...keys]);
+function rememberedKeys(storageKey: string) {
+  const keys = new Set(strings(readJson(storageKey)));
+  function toggle(key: string) {
+    if (!keys.delete(key)) keys.add(key);
+    saveJson(storageKey, [...keys]);
+  }
+  return { keys: keys as ReadonlySet<string>, toggle };
 }
 
-// Units list: by default every section is open and its quiet agents folded; this holds the keys that
-// differ (a section folded, `quiet/` + a section opened to its quiet agents).
-const SECTIONS_KEY = 'dispatchr.sections';
-const sectionSet = new Set(strings(readJson(SECTIONS_KEY)));
-/** Units-list keys toggled away from the default. */
-export const sections: ReadonlySet<string> = sectionSet;
-
-export function toggleSection(key: string) {
-  toggleKey(sectionSet, SECTIONS_KEY, key);
-}
-
-const FOLDS_KEY = 'dispatchr.folded';
-const foldSet = new Set(strings(readJson(FOLDS_KEY)));
-/** The panels folded away: `left`, `right` (the side panels) and `card` (the unit card, to its header). */
-export const folds: ReadonlySet<string> = foldSet;
-
-export function toggleFold(panel: string) {
-  toggleKey(foldSet, FOLDS_KEY, panel);
-}
+// Section keys mean folded; quiet/ keys mean expanded. Both override the default.
+export const { keys: sections, toggle: toggleSection } = rememberedKeys('dispatchr.sections');
+export const { keys: folds, toggle: toggleFold } = rememberedKeys('dispatchr.folded');

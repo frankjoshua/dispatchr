@@ -1,20 +1,12 @@
 import { store } from './store';
 import type { RostrEvent, TokenCounts, UsageFrame, UsagePage, UsageRole, UsageRow } from './types';
 
-/**
- * How usage is read (api.ts implements it over HTTP; main.ts plugs it in). null: this rostr has no usage.
- * 'too-many': the answer would be more rows than rostr serves at once, and the request must be narrowed.
- */
+/** null: no usage API. 'too-many': split the query at an hour boundary. */
 export interface UsageSource {
   usage(q: { from?: string; to?: string; agent?: string; by: string }): Promise<UsagePage | 'too-many' | null>;
 }
 
-// Cost and tokens of each agent's current session, from GET /v1/usage, kept live by the stream's
-// ephemeral `usage` frames. A finished session is cleared, so the current session is the measure.
-//
-// "Current session": the one rostr recorded for the agent, else the session with the newest usage
-// (agents report usage before rostr has recorded their session). Frames carry per-agent deltas
-// only, so they move totals at once and a throttled refetch brings back the role and model split.
+// Stream deltas update totals immediately. Only a refetch can split them by role and model.
 
 export const ROLES: UsageRole[] = ['main', 'advisor', 'subagent', 'helper'];
 const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -63,7 +55,18 @@ function addTo(s: Spend, cost: number, tokens: number, complete: boolean) {
   s.complete &&= complete;
 }
 
-/** A subagent or advisor an agent ran lately (map.ts draws them beside it while it works). */
+function addUsage(u: AgentUsage, counts: TokenCounts & { cost: number }, complete: boolean) {
+  const tokens = tokensOf(counts);
+  addTo(u, counts.cost, tokens, complete);
+  for (const k of Object.keys(u.kinds) as (keyof TokenCounts)[]) u.kinds[k] += counts[k];
+  return tokens;
+}
+
+function group(totals: Map<string, Spend>, key: string): Spend {
+  let total = totals.get(key);
+  if (!total) totals.set(key, (total = blankSpend()));
+  return total;
+}
 export interface Helper { role: 'subagent' | 'advisor'; name: string }
 
 /** agent id → its subagents and advisors in `rows` (usage by agent, role, name), busiest first. */
@@ -99,7 +102,6 @@ class Usage {
   }
 
   onChange(fn: () => void) { this.changeListeners.add(fn); }
-  /** One call per agent in a live frame, with that agent's delta. */
   onFrame(fn: (agentId: string, cost: number, tokens: number) => void) { this.frameListeners.add(fn); }
   private changed() { for (const fn of this.changeListeners) fn(); }
 
@@ -108,12 +110,10 @@ class Usage {
     store.onOpen(() => this.refresh());
     store.onUsage((f) => this.apply(f));
     store.onEvent((e: RostrEvent) => {
-      // A new session clears the tower; new, retired or returning agents change everyone's share.
       if (['session_recorded', 'agent_created', 'adopted', 'agent_retired', 'agent_restored'].includes(e.type)) this.resync(1000);
     });
   }
 
-  /** Sum over the agents on the map. */
   total(): Spend {
     const t = blankSpend();
     for (const [id, u] of this.agents) if (store.agents.has(id)) addTo(t, u.cost, u.tokens, u.complete);
@@ -153,54 +153,37 @@ class Usage {
         return;
       }
       const newest = newestSessions(recent);
-      // Spending in an hour counts as activity then (to the hour; never later than now): it covers the
-      // agents whose status herdr only guesses, which change status rarely or never. Live agents only:
-      // the store keeps nothing about one that is gone.
+      // Hourly spend can be the only evidence of activity. Never mark activity in the future.
       for (const r of recent) if (r.agent_id && r.hour && store.all.has(r.agent_id)) store.noteActive(r.agent_id, Math.min(now, Date.parse(r.hour) + HOUR_MS));
-      // Every session each agent has usage for, over the whole retention.
-      const known = new Map<string, Set<string>>();
-      for (const r of totals) {
-        if (!r.agent_id || !r.session) continue;
-        const set = known.get(r.agent_id) ?? new Set<string>();
-        set.add(r.session);
-        known.set(r.agent_id, set);
-      }
       const next = new Map<string, AgentUsage>();
-      const idle: string[] = [];
-      // Every live agent, filtered out or not: widening the filter needs no reload.
-      for (const a of store.all.values()) {
-        const session = a.session_id ?? newest.get(a.id)?.session ?? null;
-        if (session) next.set(a.id, blank(session));
-        else if (known.has(a.id)) idle.push(a.id);
+      const older = new Map<string, string | null>();
+      // One distinct historical session needs no extra query. Null marks agents with several.
+      for (const { agent_id: id, session } of totals) {
+        if (!id || !session || !store.all.has(id)) continue;
+        const first = older.get(id);
+        older.set(id, first === undefined || first === session ? session : null);
       }
-      // Idle for over a week but never cleared: its newest session is still the current one. One
-      // query per such agent, only when it has more than one session to choose from.
+      const idle: string[] = [];
+      for (const a of store.all.values()) {
+        const session = a.session_id ?? newest.get(a.id)?.session;
+        if (session) next.set(a.id, blank(session));
+        else if (older.has(a.id)) idle.push(a.id);
+      }
       await Promise.all(idle.map(async (id) => {
-        const sessions = [...(known.get(id) ?? [])];
-        const session = sessions.length === 1
-          ? sessions[0]
-          : newestSessions((await this.rows({ agent: id, from: EPOCH, by: 'agent,session,hour' })) ?? []).get(id)?.session;
+        const session = older.get(id)
+          ?? newestSessions((await this.rows({ agent: id, from: EPOCH, by: 'agent,session,hour' })) ?? []).get(id)?.session;
         if (session) next.set(id, blank(session));
       }));
       for (const r of totals) {
         const u = r.agent_id ? next.get(r.agent_id) : undefined;
         if (!u || r.session !== u.session) continue;
-        const tokens = tokensOf(r);
-        addTo(u, r.cost, tokens, r.cost_complete);
-        for (const k of Object.keys(u.kinds) as (keyof TokenCounts)[]) u.kinds[k] += r[k];
+        const tokens = addUsage(u, r, r.cost_complete);
         const role = r.role ?? 'main';
         const rs = u.roles.get(role) ?? { ...blankSpend(), names: new Map<string, Spend>() };
         addTo(rs, r.cost, tokens, r.cost_complete);
-        if (r.name) {
-          const ns = rs.names.get(r.name) ?? blankSpend();
-          addTo(ns, r.cost, tokens, r.cost_complete);
-          rs.names.set(r.name, ns);
-        }
         u.roles.set(role, rs);
-        const model = r.model ?? 'unknown model';
-        const ms = u.models.get(model) ?? blankSpend();
-        addTo(ms, r.cost, tokens, r.cost_complete);
-        u.models.set(model, ms);
+        if (r.name) addTo(group(rs.names, r.name), r.cost, tokens, r.cost_complete);
+        addTo(group(u.models, r.model ?? 'unknown model'), r.cost, tokens, r.cost_complete);
       }
       this.agents = next;
       this.helpers = helpersOf(crew ?? []);
@@ -212,11 +195,7 @@ class Usage {
     this.changed();
   }
 
-  /**
-   * Every row of a usage query from `from` to now. rostr refuses an answer over its page size and says
-   * to narrow the request (API-GAPS.md #11): the range is cut in time until each piece fits, and the
-   * pieces add up, since a row sums hourly buckets. null: this rostr has no usage.
-   */
+  /** Hourly buckets add across disjoint time ranges (API-GAPS.md #11). */
   private async rows(q: UsageQuery): Promise<UsageRow[] | null> {
     const start = Date.parse(q.from);
     // Only fleet queries reuse cuts: keeping a cache per agent would retain departed agents.
@@ -268,9 +247,7 @@ class Usage {
         u = blank(store.all.get(d.agent_id)?.session_id ?? null);
         this.agents.set(d.agent_id, u);
       }
-      const tokens = tokensOf(d);
-      addTo(u, d.cost, tokens, true);
-      for (const k of Object.keys(u.kinds) as (keyof TokenCounts)[]) u.kinds[k] += d[k];
+      const tokens = addUsage(u, d, true);
       if (d.agent_id === this.watched && this.hours.length) this.hours[23] += d.cost;
       this.recent.push({ at, cost: d.cost, agent: d.agent_id });
       for (const fn of this.frameListeners) fn(d.agent_id, d.cost, tokens);

@@ -7,12 +7,7 @@ import type { Agent, RNode } from './types';
 import { castFor, effortTier, type EffortTier } from './inference';
 import { characterSettings } from './character-settings';
 
-// Where things stand on the isometric grid (units: tiles). A computer is an island; on it each space
-// is a district; in a district each agent has a slot: a building with its unit standing in front.
-// Teams (rostr's reports_to) are fenced blocks inside their district, nested as deep as they go.
-//
-// An isometric rectangle is always twice as wide as tall on screen, so a tall (phone) viewport gets the
-// column layout: every district on its own slab, stacked straight down the screen.
+// In isometric projection the map is twice as wide as tall. On phones, stack districts vertically.
 
 const SLOT_X = 3.2;
 const SLOT_Y = 4.4;
@@ -42,15 +37,11 @@ export interface Slot {
   seed: number;
   district: District;
   island: Island;
-  /**
-   * Where the unit delivers when working, from its own spot: its computer's core (the base, a barn on
-   * the farm), around the buildings and over the bridges between slabs. Working units walk it back and forth.
-   */
+  /** Delivery route to the base in tile coordinates, starting at the home position. */
   route: Pt[];
   routeLength: number;
 }
 
-/** A team's fenced block in its district: its manager, the manager's direct reports, nested teams. */
 export interface TeamBlock extends Rect {
   manager: Slot;
   /** Everyone in it, nested teams included. */
@@ -95,7 +86,6 @@ export interface World {
   shape: string;
 }
 
-/** Something laid out: its size, then where it goes (which creates its slots and team blocks). */
 interface Box {
   w: number;
   d: number;
@@ -160,11 +150,7 @@ function shelf(items: Box[], max: number): Box {
   };
 }
 
-/**
- * A team: its own grid (the manager first, then its reports without teams), then its reports' teams,
- * all in rows kept roughly square. With a manager it is fenced, with its name strip at the back; the
- * root (no manager: a district's members) is the district's contents.
- */
+/** A managed team adds a fence and name strip around its contents. The district root has neither. */
 function teamBox(t: Team): Box {
   const parts = [gridBox(t.agents), ...t.teams.map(teamBox)].filter((b): b is Box => b !== null);
   const area = parts.reduce((n, b) => n + b.w * b.d, 0);
@@ -200,17 +186,13 @@ function addDistrict(island: Island, g: Group, x0: number, y0: number, slots: Ma
   island.districts.push(district);
 }
 
-/**
- * Each island's routes and scenery, by computer id, with a key of everything they are found from:
- * a rebuild where nothing on the island moved (a status change, a new event) reuses them.
- */
+// Reuse routing and scenery across refreshes that do not move anything on this island.
 const geometry = new Map<string, { key: string; routes: Map<string, Pt[]>; decor: Decor[] }>();
 
 /** `skip`: agents left off the map (packed away, see map.ts); their computers still show. */
 export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set()): World {
   const byNode = groupAgents(store.agents.values(), (a) => skip.has(a.id) ? undefined : a.node_id);
-  // Computers without agents still show (empty islands): they are part of what rostr knows. With a
-  // filter, store.nodes holds only computers with an agent that passes, so none are empty.
+  // Keep empty islands for visible computers, even if all their agents are packed.
   for (const n of store.nodes.values()) if (!byNode.has(n.id)) byNode.set(n.id, []);
   const nameOf = (id: string) => store.nodes.get(id)?.name ?? byNode.get(id)?.[0]?.node_name ?? 'computer';
   const nodeIds = [...byNode.keys()].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
@@ -241,7 +223,6 @@ export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set(
         island.bridges.push([{ x: up.x1 - 0.5, y: up.y1 - 0.5 }, { x: down.x0 + 0.5, y: down.y0 + 0.5 }]);
       }
     } else {
-      // Districts fill rows so an island stays roughly square.
       let dx = 1, dy = ISLAND_HEAD, rowEnd = dy, widest = 8;
       const at = groups.map((g) => {
         if (dx > 1 && dx + g.w > 1 + ISLAND_ROW) { dx = 1; dy = rowEnd + 1.2; }
@@ -289,10 +270,7 @@ export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set(
   return { islands, slots, links, shape };
 }
 
-/**
- * Free ground for scenery (trees, lamps, hay…): tiles on the island's slabs away from every district
- * and the core, a fixed pseudo-random fifth of them, so the same island always looks the same.
- */
+/** Stable scenery placement on free ground outside districts and walking routes. */
 function scenery(island: Island, slots: Slot[]): Decor[] {
   const out: Decor[] = [];
   const nearPath = (p: Pt) => {
@@ -318,12 +296,8 @@ function scenery(island: Island, slots: Slot[]): Decor[] {
   return out;
 }
 
-/**
- * Each slot's delivery route, found on a grid over the island's ground: open on the slabs and the
- * bridges, shut under the buildings and the core. One breadth-first search from the core gives every
- * unit its way there, which is then straightened wherever nothing stands between two of its points. A
- * unit with no way there (none should exist) stays home.
- */
+/** One breadth-first search from the core serves all slots. Straighten each route where
+ * the segment stays on open ground; unreachable units stay home. */
 function walkways(island: Island, slots: Slot[]) {
   const { x: cx, y: cy } = island.core;
   const frontY = cy + 1.2; // the strip in front of the core, above every district

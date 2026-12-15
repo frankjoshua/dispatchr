@@ -1,23 +1,16 @@
-// Badges: an agent's tokens (display data its host reports, relayed by rostr without
-// interpretation; GLOSSARY.md) shown the way the viewer's rules say. Nothing here knows what any token
-// means: "mr_failed is a red alarm" is a rule a viewer writes (settings), not code.
-
 import type { Agent, AgentToken } from './types';
 
 export type Urgency = 'alarm' | 'notice' | 'quiet';
 export const URGENCIES: Urgency[] = ['alarm', 'notice', 'quiet'];
 
-/** What a badge shows on the map: its icon and text, only the icon (a marker), or only the text. */
 export type Show = 'both' | 'icon' | 'text';
 export const SHOWS: Show[] = ['both', 'icon', 'text'];
 
-/** The built-in icons a rule can name (`@comment`); icons.ts draws each. */
 export const ICON_NAMES = ['alert', 'comment', 'review', 'merge', 'check', 'cross', 'draft', 'running', 'clock', 'bell', 'flag', 'star', 'lock', 'person', 'artifacts'] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 const ICON_SET: ReadonlySet<string> = new Set(ICON_NAMES);
 const isIconName = (s: string): s is IconName => ICON_SET.has(s);
 
-/** A rule's icon names a built-in one: `@` and its name. */
 export function iconName(icon: string): IconName | null {
   const name = icon.startsWith('@') ? icon.slice(1) : '';
   return isIconName(name) ? name : null;
@@ -63,13 +56,9 @@ export interface Badge {
 const NAME = /^[a-z*][a-z0-9_*-]{0,63}$/;
 const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-/** A compiled pattern (`glob`). */
 export interface Glob { test(s: string): boolean }
 
-/**
- * A glob over the whole string: `*` is any run of characters, everything else is literal. Matched
- * left to right without backtracking: a rule is text from an import, tested on every render.
- */
+/** Whole-string matching without backtracking. Only `*` is special in user-supplied patterns. */
 export function glob(pattern: string): Glob {
   const parts = pattern.split('*');
   if (parts.length === 1) return { test: (s) => s === pattern };
@@ -104,46 +93,37 @@ function compile(rules: readonly BadgeRule[]): Compiled[] {
 
 const RANK: Record<Urgency, number> = { alarm: 0, notice: 1, quiet: 2 };
 
-/**
- * An agent's badges: each token through the first rule that matches it (hidden ones dropped);
- * tokens no rule matches show as they are, quiet. Most urgent first, then in rule order, then in
- * the order rostr gave them. Every token stays (a token is its source and name); `coalesce` merges
- * the ones that would look the same.
- */
+function matchingRule(compiled: Compiled[], token: AgentToken) {
+  return compiled.findIndex((c) => c.name.test(token.name) && (!c.source || c.source.test(token.source)));
+}
+
+/** Stable sort preserves rostr order for ties. Unmatched tokens come after explicit quiet rules. */
 export function badgesFor(tokens: readonly AgentToken[], rules: readonly BadgeRule[]): Badge[] {
   const compiled = compile(rules);
-  const out: { badge: Badge; at: number; i: number }[] = [];
-  tokens.forEach((t, i) => {
-    const at = compiled.findIndex((c) => c.name.test(t.name) && (!c.source || c.source.test(t.source)));
-    const rule = at >= 0 ? compiled[at].rule : null;
+  const out: { badge: Badge; at: number }[] = [];
+  tokens.forEach((t) => {
+    const at = matchingRule(compiled, t);
+    const rule = compiled[at]?.rule;
     if (rule?.hide) return;
     const text = plainText(t.text);
     const badge: Badge = rule
       ? { source: t.source, name: t.name, icon: rule.icon ?? '', text, show: rule.icon ? rule.show ?? 'both' : 'text', color: rule.color ?? null, urgency: rule.urgency ?? 'notice', ruled: true }
       : { source: t.source, name: t.name, icon: '', text, show: 'text', color: null, urgency: 'quiet', ruled: false };
-    out.push({ badge, at: at >= 0 ? at : rules.length, i });
+    out.push({ badge, at: rule ? at : rules.length });
   });
-  return out.sort((a, b) => RANK[a.badge.urgency] - RANK[b.badge.urgency] || a.at - b.at || a.i - b.i).map((x) => x.badge);
+  return out.sort((a, b) => RANK[a.badge.urgency] - RANK[b.badge.urgency] || a.at - b.at).map((x) => x.badge);
 }
 
-/** What a badge shows on the map: its icon (or none), its text (or none), and whether it is a marker. */
 export interface Look { icon: string; text: string; marker: boolean }
 
-/**
- * How a badge looks on the map. `text` never shows an icon, at any zoom; `icon` is always a marker;
- * `both` is a pill up close and its marker when `far`. With neither text nor an icon, it shows the
- * token name.
- */
+/** At low zoom, badges with an icon collapse to markers unless explicitly text-only. */
 export function badgeLook(b: Badge, far: boolean): Look {
   const icon = b.show === 'text' ? '' : b.icon;
   const marker = !!icon && (b.show === 'icon' || far);
   return { icon, marker, text: marker ? '' : b.text || (icon ? '' : b.name) };
 }
 
-/**
- * Badges that would look the same (a token herdr reports for both the workspace and the pane) as one,
- * its `source` listing every source it came from; order kept.
- */
+/** Merge visually identical tokens without losing their sources. */
 export function coalesce(badges: readonly Badge[]): Badge[] {
   const byLook = new Map<string, Badge>();
   for (const b of badges) {
@@ -157,36 +137,26 @@ export function coalesce(badges: readonly Badge[]): Badge[] {
 
 const lookOf = (b: Badge) => [b.name, b.text, b.icon, b.show, b.color, b.urgency, b.ruled].join('\n');
 
-/**
- * For the map: agents sharing a workspace (two panes in one worktree) all carry the workspace's
- * tokens, so a shared badge they carry alike shows on the first of them only; anything else (a pane's
- * own tokens) stays on every agent. `lists` in the order to prefer (first gets it); `workspaceOf`
- * names an agent's workspace, null when it has none of its own; `shared` says which badges come from
- * the workspace.
- */
+/** Only the first agent in each workspace claims a shared badge. Pane-local badges stay on every agent. */
 export function onePerWorkspace(lists: ReadonlyMap<string, readonly Badge[]>, workspaceOf: (id: string) => string | null, shared: (b: Badge) => boolean): Map<string, Badge[]> {
   const shown = new Map<string, Set<string>>();
   const out = new Map<string, Badge[]>();
   for (const [id, badges] of lists) {
     const ws = workspaceOf(id);
     if (ws === null) { out.set(id, [...badges]); continue; }
-    let seen = shown.get(ws);
-    if (!seen) shown.set(ws, (seen = new Set()));
-    const kept: Badge[] = [];
-    for (const b of badges) {
-      if (shared(b)) {
-        const key = lookOf(b);
-        if (seen.has(key)) continue;
-        seen.add(key);
-      }
-      kept.push(b);
-    }
-    out.set(id, kept);
+    const seen = shown.get(ws) ?? new Set<string>();
+    shown.set(ws, seen);
+    out.set(id, badges.filter((badge) => {
+      if (!shared(badge)) return true;
+      const key = lookOf(badge);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }));
   }
   return out;
 }
 
-/** What placing an agent's badges needs: its tokens, its workspace, and its age within the workspace. */
 export type Carrier = Pick<Agent, 'id' | 'tokens' | 'artifacts' | 'created_at' | 'node_id' | 'workspace_label'>;
 
 interface ScheduleAssociation { space_slug: string; execution: { agent_ids: readonly string[] } }
@@ -202,18 +172,13 @@ export function scheduleBadgeCounts(records: Iterable<ScheduleAssociation>, spac
 
 const NO_SCHEDULE_COUNTS: ReadonlyMap<string, number> = new Map();
 
-/** The viewer's badge rules: for tokens, and for the artifact and schedule counts. */
 export interface BadgeRuleSet {
   rules: readonly BadgeRule[];
   artifacts: BadgeRule;
   schedules: BadgeRule;
 }
 
-/**
- * The badges each agent shows, on the map and in the units list: its tokens through the rules, alike
- * ones as one, and a workspace's shared tokens once, on its oldest agent. Unruled badges are included
- * (the card shows them); the map and list show only ruled ones.
- */
+/** Oldest agent first so workspace badges keep the same owner when activity changes. */
 export function agentBadges(agents: Iterable<Carrier>, ruleSet: BadgeRuleSet, scheduleCounts: ReadonlyMap<string, number> = NO_SCHEDULE_COUNTS): Map<string, Badge[]> {
   const carriers = [...agents].sort((a, b) => a.created_at.localeCompare(b.created_at));
   const workspace = new Map(carriers.map((a) => [a.id, a.workspace_label ? `${a.node_id}/${a.workspace_label}` : null]));
@@ -230,10 +195,14 @@ export function agentBadges(agents: Iterable<Carrier>, ruleSet: BadgeRuleSet, sc
   return lists;
 }
 
-/** Whether an agent carries an alarm badge, from a token, its artifact count or its schedule count (it is never packed away). */
 export function carriesAlarm(a: Carrier, ruleSet: BadgeRuleSet, scheduleCount: number): boolean {
-  return badgesFor(a.tokens ?? [], ruleSet.rules).some((b) => b.urgency === 'alarm')
-    || artifactBadge(a.artifacts?.length ?? 0, ruleSet.artifacts)?.urgency === 'alarm'
+  // Packing needs only the first matching rule, not sorted badges or display text.
+  const compiled = compile(ruleSet.rules);
+  for (const token of a.tokens ?? []) {
+    const rule = compiled[matchingRule(compiled, token)]?.rule;
+    if (rule?.urgency === 'alarm' && !rule.hide) return true;
+  }
+  return artifactBadge(a.artifacts?.length ?? 0, ruleSet.artifacts)?.urgency === 'alarm'
     || scheduleBadge(scheduleCount, ruleSet.schedules)?.urgency === 'alarm';
 }
 
@@ -278,7 +247,6 @@ export function parseRules(value: unknown): BadgeRule[] {
     const rule: BadgeRule = { name: o.name };
     if (typeof o.source === 'string' && o.source) rule.source = o.source.slice(0, 64);
     if (o.hide === true) rule.hide = true;
-    // A built-in icon by name, else up to two characters (an emoji, a symbol).
     if (typeof o.icon === 'string' && o.icon) {
       if (o.icon.startsWith('@')) { if (iconName(o.icon)) rule.icon = o.icon; } else rule.icon = [...o.icon].slice(0, 2).join('');
     }
@@ -294,7 +262,6 @@ export function parseRules(value: unknown): BadgeRule[] {
   return out;
 }
 
-/** Ready-made rule sets for common plugins, as data (a viewer adds them, then edits freely). */
 export const PRESETS: { id: string; label: string; rules: BadgeRule[] }[] = [
   {
     id: 'mr-status',

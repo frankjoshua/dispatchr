@@ -8,10 +8,7 @@ export interface NodeHost {
   type: string;
   /** What rostr can ask of it. Without `launch`, its agents are whatever runs there: rostr never starts one. */
   can: string[];
-  /**
-   * What rostr learns of an agent's work there: `usage`, `model`, `effort`. One it does not list is never
-   * reported from that host: its absence on an agent means unknown, not zero and not "none set".
-   */
+  /** A reading absent here is unknown on every agent on this host, never zero or unset. */
   reads: string[];
 }
 
@@ -32,10 +29,7 @@ export interface Channel {
   id: string;
   type: string; // observed: 'herdr-pane' | 't3-thread' | … · configured: 'buzz' | …
   source: 'observed' | 'configured' | string;
-  /**
-   * Where it reaches the agent, in one line rostr writes for display (a pane and its name, a thread's
-   * title, a Buzz identity); null until its computer has reported it. Never parsed.
-   */
+  /** Display only. Null until the node reports the channel label. */
   label: string | null;
   state: string; // ok | attached | detached | pending | failed | gone | unknown
 }
@@ -89,21 +83,11 @@ export interface Agent {
   status: Status;
   node_state: NodeState;
   channels: Channel[];
-  /**
-   * Who the agent reports to: another agent, a person, or `{hidden: true}` when the caller may not see
-   * that agent. It describes only; it never grants access.
-   */
+  /** Descriptive only. The target may be hidden by grants. */
   reports_to: ReportsTo | null;
-  /**
-   * Named http(s) links to where the agent runs (`web` → a web terminal on its pane, its thread in
-   * T3 Code, …), filled by its computer; `{}` while it runs nowhere.
-   */
+  /** Host-provided http(s) links. `web` addresses the agent's pane or thread. */
   links: Record<string, string>;
-  /**
-   * Display data for the agent, relayed uninterpreted: what its host reports on it (herdr's plugins on
-   * its workspace and on its pane, a T3 Code thread's branch and pull request); the same name may come
-   * from more than one source. Absent from a rostr older than tokens.
-   */
+  /** Distinguish tokens by source and name. Older servers omit them. */
   tokens?: AgentToken[];
   /** Agent-owned output links with opaque metadata; absent from older rostr versions. */
   artifacts?: Artifact[];
@@ -112,7 +96,6 @@ export interface Agent {
   /** When the agent was last active, from rostr's log; seeds recency before the full log loads. */
   last_active_at?: string | null;
 }
-
 
 export interface AgentToken {
   /** Where rostr read it: `herdr-workspace`, `herdr-pane`, `t3-thread`, … (herdr does not say which plugin wrote it). */
@@ -133,7 +116,6 @@ export interface Space {
   slug: string;
 }
 
-/** GET /v1/me, the parts dispatchr shows: who rostr takes the viewer for. */
 export interface Me {
   principal: { id: string; name: string; type: string };
   /** Set when that person signed in through Tailscale (rostr's tailnet address). */

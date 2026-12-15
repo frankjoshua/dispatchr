@@ -5,7 +5,6 @@ import type { Agent, Channel, Inference, RNode, RostrEvent, Space, UsageFrame } 
 import { nextRun, type Run } from './runs';
 import { buildTeams, type Team } from './teams';
 
-/** How the store reads rostr (api.ts implements it over HTTP; main.ts plugs it in). */
 export interface RostrSource {
   nodes(): Promise<RNode[]>;
   agents(): Promise<Agent[]>;
@@ -18,34 +17,23 @@ export interface RostrSource {
 
 export type StreamItem = { kind: 'event'; event: RostrEvent } | { kind: 'usage'; frame: UsageFrame };
 
-// Everything dispatchr knows, from rostr only: the snapshot (nodes, agents, spaces), the event log
-// paged from the start, then the live stream. Events patch existing records immediately; a debounced
-// refetch adds newly seen agents and brings everything back to exactly what rostr says.
-
 export type Conn = 'loading' | 'live' | 'reconnecting' | 'error';
 
 const MAX_EVENTS = 5000;
-// The list is cut back to MAX_EVENTS once it is this much over: cutting at every event moves the whole
-// list each time, which over a long log on start-up is seconds of work.
+// Trim in batches: splicing on every event shifts the whole array during history replay.
 const EVENTS_SLACK = 1000;
 const REFRESH_DEBOUNCE_MS = 600;
-// last_seen_at moves on every node heartbeat without an event; a slow poll keeps "seen …" and the
-// heartbeat blink honest.
+// Heartbeats change last_seen_at without emitting an event.
 const POLL_MS = 30_000;
 // Events whose `instance_id` is where the agent runs from then on; the others name an instance it left
 // or failed to start in.
 const BOUND = new Set(['launched', 'resumed', 'adopted', 'agent_restored', 'status_changed', 'links_changed', 'tokens_changed', 'inference_changed']);
-/** The instance (a herdr pane, a T3 Code thread, …) the event shows the agent running in. */
 const boundInstance = (e: RostrEvent) => (BOUND.has(e.type) ? str(e.data.instance_id) : null);
 
 type ChangeListener = () => void;
 type EventListener = (e: RostrEvent) => void;
 
-function delay(ms: number): Promise<void> {
-  const { promise, resolve } = Promise.withResolvers<void>();
-  setTimeout(resolve, ms);
-  return promise;
-}
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** The event carries a replacement observation; malformed pieces remain unknown. */
 function inferenceFrom(value: unknown): Inference {
@@ -61,27 +49,17 @@ function inferenceFrom(value: unknown): Inference {
 }
 
 class Store {
-  /** Every computer rostr shows. */
   allNodes = new Map<string, RNode>();
-  /** Every live agent rostr shows. */
   all = new Map<string, Agent>();
-  /**
-   * What the filter lets through (filter.ts): the agents that pass, and the computers with any of them
-   * (every computer without a filter). The rest of dispatchr reads these and nothing else, so a
-   * filtered-out agent, space or computer is simply not there.
-   */
+  // The filtered snapshot. Only a filter can hide a computer with no visible agents.
   nodes = new Map<string, RNode>();
   agents = new Map<string, Agent>();
   spaces = new Map<string, Space>();
   events: RostrEvent[] = [];
   /** agent id → the instance the log last showed it running in: when it moves, what was observed of the old one goes. */
   instances = new Map<string, string>();
-  /** agent id → time of its last status change. */
   statusSince = new Map<string, string>();
-  /**
-   * agent id → when it was last active (ms): started or ended a turn, or spent tokens (live frames, and
-   * usage.ts from the hourly usage, for agents whose status their host only guesses).
-   */
+  /** Last activity in ms, from the snapshot, turn transitions and live or hourly usage. */
   lastActive = new Map<string, number>();
   /** agent id → its current run (runs.ts): there from when it starts working until it stops for anything but blocked. */
   runs = new Map<string, Run>();
@@ -123,26 +101,20 @@ class Store {
     this.nodes = filterActive() ? new Map([...this.allNodes].filter(([id]) => used.has(id))) : new Map(this.allNodes);
   }
 
-  /** After the filter changed (filter.ts): recompute what is visible and tell everyone. */
   refilter() { this.changed(); }
 
-  /** Whether an event is about something the filter lets through. Events about no agent or computer stay. */
   visible(e: RostrEvent): boolean {
     if (!filterActive()) return true;
-    if (e.type === 'schedule_created' || e.type === 'schedule_changed') {
-      const slug = this.spaces.get(e.space_id ?? '')?.slug;
-      return !filter.spaces.size || (!!slug && filter.spaces.has(slug));
+    if (e.type !== 'schedule_created' && e.type !== 'schedule_changed') {
+      if (!e.agent_id) return !e.node_id || this.nodes.has(e.node_id);
+      // The filtered list has not yet caught up with this event.
+      const agent = this.all.get(e.agent_id);
+      if (agent) return passes(agent);
+      if (filter.tags.size || filter.services.size) return false;
     }
-    if (e.agent_id) {
-      // The agent itself, not the visible list: that is only rebuilt once this event has been applied.
-      const a = this.all.get(e.agent_id);
-      if (a) return passes(a);
-      // A retired or unseen agent: its space can still be judged, its tags and service cannot.
-      const slug = this.spaces.get(e.space_id ?? '')?.slug;
-      return !filter.tags.size && !filter.services.size && (!filter.spaces.size || (!!slug && filter.spaces.has(slug)));
-
-    }
-    return e.node_id ? this.nodes.has(e.node_id) : true;
+    // Only space grants apply to schedules; only space is known for a departed agent.
+    const slug = this.spaces.get(e.space_id ?? '')?.slug;
+    return !filter.spaces.size || (!!slug && filter.spaces.has(slug));
   }
 
   private source: RostrSource | null = null;
@@ -197,7 +169,6 @@ class Store {
     this.changed();
   }
 
-  /** Drops what is kept per agent, for one that is gone. */
   private forget(id: string) {
     this.instances.delete(id);
     this.statusSince.delete(id);
@@ -265,7 +236,6 @@ class Store {
     this.changed();
   }
 
-  /** Records activity at `at` (ms) unless the agent is already known active later. */
   noteActive(id: string, at: number) {
     if (at > (this.lastActive.get(id) ?? -Infinity)) this.lastActive.set(id, at);
   }
@@ -279,20 +249,14 @@ class Store {
     if (!id) return;
     const instance = boundInstance(e);
     if (instance) this.instances.set(id, instance);
-    switch (e.type) {
-      case 'status_changed': {
-        this.statusSince.set(id, e.at);
-        const at = Date.parse(e.at);
-        if (d.old === 'working' || d.new === 'working') this.noteActive(id, at);
-        const run = nextRun(this.runs.get(id), str(d.new), at);
-        if (run) this.runs.set(id, run);
-        else this.runs.delete(id);
-        break;
-      }
-      case 'agent_retired':
-        this.forget(id);
-        break;
-    }
+    if (e.type === 'agent_retired') this.forget(id);
+    if (e.type !== 'status_changed') return;
+    this.statusSince.set(id, e.at);
+    const at = Date.parse(e.at);
+    if (d.old === 'working' || d.new === 'working') this.noteActive(id, at);
+    const run = nextRun(this.runs.get(id), str(d.new), at);
+    if (run) this.runs.set(id, run);
+    else this.runs.delete(id);
   }
 
   /** Patches the snapshot from a live event so the map moves before the refetch lands. `before`: the instance the agent ran in until this event. */
@@ -308,11 +272,9 @@ class Store {
       if (e.type === 'node_offline') node.state = 'offline';
       return;
     }
-    // Creation/adoption events carry desiredRow, not AgentView (no created_at or node_id).
-    // New agents enter through the snapshot refetch; only complete records may reach the scene.
+    // Creation events lack a complete AgentView. Wait for the snapshot before showing a new agent.
     if (!agent) return;
-    // It runs somewhere else now: what was observed of the old instance says nothing about this one. A
-    // start counts as a move unless the log showed it in that instance already.
+    // A start counts as a move unless the log already put this agent in that instance.
     const instance = boundInstance(e);
     const started = e.type === 'launched' || e.type === 'resumed';
     if (instance && instance !== before && (before || started)) agent.inference = null;
@@ -338,18 +300,10 @@ class Store {
       case 'inference_changed':
         if (str(d.instance_id) && Object.hasOwn(d, 'new')) agent.inference = inferenceFrom(d.new);
         break;
-      case 'address_changed': {
-        // Where the agent runs, in rostr's words: the label follows the event, ahead of the refetch.
-        const ch = agent.channels.find((c) => c.id === d.channel_id);
-        if (ch) ch.label = str(d.label);
-        break;
-      }
       case 'links_changed':
-        // The event carries the whole new set: the map's menu follows the agent's move at once.
         agent.links = Object.fromEntries(Object.entries(obj(d.new)).filter((kv): kv is [string, string] => typeof kv[1] === 'string'));
         break;
       case 'tokens_changed':
-        // The whole new set: badges change the moment its host reports, not at the refetch.
         agent.tokens = tokenList(d.new);
         break;
       case 'agent_changed': {
@@ -366,30 +320,23 @@ class Store {
         else if (target) agent.reports_to = { type: 'agent', principal_id: next, agent_id: target.id, name: target.name, space: target.space_slug, retired: false };
         break;
       }
-      case 'channel_added': {
-        const channelId = str(d.channel_id);
-        if (channelId && !agent.channels.some((c) => c.id === channelId)) {
-          const ch: Channel = { id: channelId, type: str(d.type) ?? '?', source: 'configured', label: null, state: 'pending' };
-          agent.channels = [...agent.channels, ch];
+      default: {
+        if (e.type !== 'address_changed' && !e.type.startsWith('channel_')) return;
+        const id = str(d.channel_id);
+        const channel = agent.channels.find((c) => c.id === d.channel_id);
+        if (e.type === 'channel_added') {
+          if (!id || channel) return;
+          const added: Channel = { id, type: str(d.type) ?? '?', source: 'configured', label: null, state: 'pending' };
+          agent.channels = [...agent.channels, added];
+        } else if (e.type === 'channel_removed' || e.type === 'channel_gone') {
+          agent.channels = agent.channels.filter((c) => c !== channel);
+          if (channel?.source === 'observed') agent.inference = null;
+        } else if (channel) {
+          // An address change replaces the label; other events may omit it.
+          if (e.type !== 'address_changed') channel.state = str(d.to) ?? channel.state;
+          if (e.type === 'address_changed' || Object.hasOwn(d, 'label')) channel.label = str(d.label);
         }
-        break;
       }
-      case 'channel_removed':
-      case 'channel_gone': {
-        const gone = agent.channels.find((c) => c.id === d.channel_id);
-        agent.channels = agent.channels.filter((c) => c !== gone);
-        // Its instance went with it: what was observed there says nothing about the next one.
-        if (gone?.source === 'observed') agent.inference = null;
-        break;
-      }
-      default:
-        if (e.type.startsWith('channel_')) {
-          const to = str(d.to);
-          const ch = agent.channels.find((c) => c.id === d.channel_id);
-          if (ch && to) ch.state = to;
-          // The computer that attaches a channel is the one that names it: the label comes with its state.
-          if (ch && Object.hasOwn(d, 'label')) ch.label = str(d.label);
-        }
     }
   }
 
@@ -414,12 +361,10 @@ class Store {
     return r && 'type' in r && r.type === 'agent' ? this.agents.get(r.agent_id) : undefined;
   }
 
-  /** The agents reporting directly to `id`, by name. */
   reports(id: string): Agent[] {
     return [...this.agents.values()].filter((a) => this.manager(a)?.id === id).sort((x, y) => x.name.localeCompare(y.name));
   }
 
-  /** `members` as nested teams (teams.ts buildTeams), by who reports to whom on the map. */
   teams(members: Agent[]): Team {
     return buildTeams(members, (a) => this.manager(a));
   }
