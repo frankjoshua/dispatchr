@@ -1,6 +1,7 @@
 import type { Agent, Artifact } from './types';
 import type { Tab } from './tabs';
 import { artifactList, artifactView, newestFirst } from './artifacts';
+import { node, setText } from './dom';
 import './artifact-panel.css';
 
 export interface ArtifactPanel {
@@ -26,8 +27,7 @@ let panelSequence = 0;
 export function mountArtifactPanel(
   onOpen: (agentId: string, artifact: Artifact, tab: Tab) => void,
 ): ArtifactPanel {
-  const panel = document.createElement('section');
-  panel.className = 'artifact-panel';
+  const panel = node('section', 'artifact-panel');
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'false');
@@ -35,33 +35,23 @@ export function mountArtifactPanel(
   panel.setAttribute('aria-labelledby', `${id}-title`);
   panel.setAttribute('aria-describedby', `${id}-agent`);
 
-  const header = document.createElement('header');
-  const heading = document.createElement('div');
-  heading.className = 'artifact-panel-heading';
-  const title = document.createElement('h2');
+  const header = node('header');
+  const heading = node('div', 'artifact-panel-heading');
+  const title = node('h2', '', 'Artifacts');
   title.id = `${id}-title`;
-  title.textContent = 'Artifacts';
-  const description = document.createElement('p');
+  const description = node('p');
   description.id = `${id}-agent`;
-  const name = document.createElement('span');
-  const count = document.createElement('span');
-  count.className = 'artifact-panel-count';
+  const name = node('span');
+  const count = node('span', 'artifact-panel-count');
   description.append(name, count);
   heading.append(title, description);
-  const closeButton = document.createElement('button');
-  closeButton.type = 'button';
-  closeButton.className = 'artifact-panel-close';
-  closeButton.textContent = '×';
+  const closeButton = node('button', 'artifact-panel-close', '×');
   closeButton.setAttribute('aria-label', 'Close artifacts');
   header.append(heading, closeButton);
 
-  const body = document.createElement('div');
-  body.className = 'artifact-panel-body';
-  const list = document.createElement('ol');
-  list.className = 'artifact-panel-list';
-  const empty = document.createElement('p');
-  empty.className = 'artifact-panel-empty';
-  empty.textContent = 'No artifacts for this agent.';
+  const body = node('div', 'artifact-panel-body');
+  const list = node('ol', 'artifact-panel-list');
+  const empty = node('p', 'artifact-panel-empty', 'No artifacts for this agent.');
   body.append(list, empty);
   panel.append(header, body);
   document.body.append(panel);
@@ -98,36 +88,25 @@ export function mountArtifactPanel(
   }
 
   function createRow(artifact: Artifact): ArtifactRow {
-    const element = document.createElement('li');
-    element.className = 'artifact-panel-item';
-    const link = document.createElement('a');
-    link.className = 'artifact-panel-link';
+    const element = node('li', 'artifact-panel-item');
+    const link = node('a', 'artifact-panel-link');
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    const title = document.createElement('strong');
-    const host = document.createElement('span');
-    host.className = 'artifact-panel-host';
-    const url = document.createElement('span');
-    url.className = 'artifact-panel-url';
+    const title = node('strong');
+    const host = node('span', 'artifact-panel-host');
+    const url = node('span', 'artifact-panel-url');
     link.append(title, host, url);
 
-    const actions = document.createElement('div');
-    actions.className = 'artifact-panel-actions';
-    const open = document.createElement('button');
-    open.type = 'button';
-    open.textContent = 'Open';
+    const actions = node('div', 'artifact-panel-actions');
+    const open = node('button', '', 'Open');
     open.title = 'Open in the shared tab';
-    const newTab = document.createElement('button');
-    newTab.type = 'button';
-    newTab.textContent = 'New tab';
+    const newTab = node('button', '', 'New tab');
     newTab.title = 'Open in its own tab';
     actions.append(open, newTab);
 
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = 'Details';
-    const metadata = document.createElement('pre');
-    details.append(summary, metadata);
+    const details = node('details');
+    const metadata = node('pre');
+    details.append(node('summary', '', 'Details'), metadata);
     element.append(link, actions, details);
     const row: ArtifactRow = { element, artifact, metadataJson: '', link, title, host, url, metadata };
     const invoke = (tab: Tab) => {
@@ -148,9 +127,8 @@ export function mountArtifactPanel(
     const scrollTop = body.scrollTop;
     const focused = document.activeElement;
     const hadFocus = focused instanceof HTMLElement && panel.contains(focused);
-    if (name.textContent !== agent.name) name.textContent = agent.name;
-    const countText = ` · ${artifacts.length} ${artifacts.length === 1 ? 'artifact' : 'artifacts'}`;
-    if (count.textContent !== countText) count.textContent = countText;
+    setText(name, agent.name);
+    setText(count, ` · ${artifacts.length} ${artifacts.length === 1 ? 'artifact' : 'artifacts'}`);
 
     // Match URL occurrences, not unique URLs: rostr may return several entries for one address.
     const available = new Map<string, ArtifactRow[]>();
@@ -168,9 +146,9 @@ export function mountArtifactPanel(
       if (changed) {
         const view = artifactView(artifact);
         if (row.link.getAttribute('href') !== view.url) row.link.href = view.url;
-        if (row.title.textContent !== view.title) row.title.textContent = view.title;
-        if (row.host.textContent !== view.host) row.host.textContent = view.host;
-        if (row.url.textContent !== view.url) row.url.textContent = view.url;
+        setText(row.title, view.title);
+        setText(row.host, view.host);
+        setText(row.url, view.url);
         if (row.metadataJson !== metadataJson) row.metadata.textContent = metadataJson;
         row.metadataJson = metadataJson;
       }

@@ -1,8 +1,9 @@
 import './model-character-editor.css';
-import { CHARACTERS, MODEL_PRESETS, characterIdFor, parseCharacterRules, type CharacterRule } from './inference';
+import { CHARACTERS, MAX_CHARACTER_RULES, MAX_PATTERN_LENGTH, MODEL_PRESETS, parseCharacterRules, type CharacterRule } from './inference';
 import { characterSettings, onCharacterStorageChange, reloadCharacterSettings, setCharacterRules } from './character-settings';
 import { esc } from './format';
-import { painterFor } from './painters';
+import { portraitArt } from './painters';
+import { spriteUrl } from './sprites';
 import { store } from './store';
 import { theme } from './theme';
 
@@ -36,7 +37,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       <section aria-labelledby="character-rules-heading"><h3 id="character-rules-heading">Custom rules · highest priority first</h3>
         <div class="character-rules" data-rules></div>
         <button type="button" data-action="add">+ Rule</button>
-        <p class="character-note">Up to 64 rules; each pattern can contain up to 160 characters. Apply when ready; typing does not change the map.</p></section>
+        <p class="character-note">Up to ${MAX_CHARACTER_RULES} rules; each pattern can contain up to ${MAX_PATTERN_LENGTH} characters. Apply when ready; typing does not change the map.</p></section>
       <section aria-labelledby="character-observed-heading"><h3 id="character-observed-heading">Reported model IDs</h3>
         <div class="character-observed"><select data-observed aria-label="Reported model ID"></select>
           <button type="button" data-action="observed">Add exact rule</button></div>
@@ -56,13 +57,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   const observed = dialog.querySelector<HTMLSelectElement>('[data-observed]')!;
   const status = dialog.querySelector<HTMLElement>('[data-status]')!;
   const button = (action: string) => dialog.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!;
-  const image = (cast: string) => {
-    const id = characterIdFor(cast);
-    const art = painterFor(theme.id)?.unitArt(id, id) ?? `n_robot_${id}`;
-    return `${import.meta.env.BASE_URL}art/${art}.webp`;
-  };
-  const appearance = (cast: string) => CHARACTERS.find((entry) => entry.id === cast)?.appearance ?? 'Runtime fallback';
-  const thumbnail = (cast: string) => `<img src="${image(cast)}" alt="" loading="lazy">`;
+  const thumbnail = (cast: string) => `<img src="${spriteUrl(portraitArt(theme.id, cast))}" alt="" loading="lazy">`;
   const setStatus = (message: string, error = false) => {
     status.textContent = message;
     status.classList.toggle('error', error);
@@ -72,8 +67,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     dialog.querySelector<HTMLElement>('[data-gallery]')!.innerHTML = CHARACTERS.map((entry) =>
       `<figure>${thumbnail(entry.id)}<figcaption>${esc(entry.appearance)}</figcaption></figure>`).join('');
     dialog.querySelector<HTMLElement>('[data-defaults]')!.innerHTML = MODEL_PRESETS.map((entry) =>
-      `<div>${thumbnail(entry.kind)}<span><b>${esc(entry.label)}</b><small>${esc(appearance(entry.kind))}</small></span></div>`).join('');
-    for (const row of rows) updatePreview(row);
+      `<div>${thumbnail(entry.kind)}<span><b>${esc(entry.label)}</b><small>${esc(entry.appearance)}</small></span></div>`).join('');
   }
 
   function updatePreview(row: Row) {
@@ -81,7 +75,14 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     if (!preview) return;
     preview.innerHTML = row.character === 'runtime'
       ? '<span class="character-runtime">Runtime<br>kind</span>' : thumbnail(row.character);
-    preview.title = appearance(row.character);
+    preview.title = CHARACTERS.find((entry) => entry.id === row.character)?.appearance ?? 'Runtime fallback';
+  }
+
+  function updateAddButtons() {
+    const full = rows.length >= MAX_CHARACTER_RULES;
+    const id = observed.value;
+    button('add').disabled = full;
+    button('observed').disabled = full || !id || id.length > MAX_PATTERN_LENGTH || id.includes('*');
   }
 
   function renderRows(focusKey?: number) {
@@ -94,7 +95,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       <div class="character-rule" data-row="${row.key}">
         <span class="character-priority" aria-hidden="true">${index + 1}</span>
         <label class="character-pattern"><span>Model name or pattern</span>
-          <input data-field="pattern" type="text" maxlength="160" value="${esc(row.pattern)}" placeholder="gpt-*-fable" spellcheck="false" autocomplete="off" aria-label="Rule ${index + 1} model name or pattern"></label>
+          <input data-field="pattern" type="text" maxlength="${MAX_PATTERN_LENGTH}" value="${esc(row.pattern)}" placeholder="gpt-*-fable" spellcheck="false" autocomplete="off" aria-label="Rule ${index + 1} model name or pattern"></label>
         <label class="character-choice"><span>Character</span><select data-field="character" aria-label="Rule ${index + 1} character">
           ${CHARACTERS.map((entry) => `<option value="${entry.id}"${row.character === entry.id ? ' selected' : ''}>${esc(entry.appearance)}</option>`).join('')}
           <option value="runtime"${row.character === 'runtime' ? ' selected' : ''}>Runtime fallback (agent kind)</option></select></label>
@@ -104,8 +105,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
           <button type="button" data-action="remove" aria-label="Remove rule ${index + 1}">Remove</button></div>
       </div>`).join('') || '<p class="character-note">No custom rules. Built-in defaults are active.</p>';
     for (const row of rows) updatePreview(row);
-    button('add').disabled = rows.length >= 64;
-    button('observed').disabled = rows.length >= 64 || !observed.value || observed.value.length > 160 || observed.value.includes('*');
+    updateAddButtons();
     const key = focusKey ?? (oldKey === undefined ? undefined : Number(oldKey));
     if (key !== undefined) {
       const row = rulesEl.querySelector<HTMLElement>(`[data-row="${key}"]`);
@@ -132,7 +132,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       observed.innerHTML = observedHtml = html;
       observed.value = selected;
     }
-    button('observed').disabled = rows.length >= 64 || !observed.value || observed.value.length > 160 || observed.value.includes('*');
+    updateAddButtons();
     dialog.querySelector<HTMLElement>('[data-observed-note]')!.textContent = ids.size
       ? 'Choose an ID to add a rule without changing your existing draft. Select its character, then save and apply.'
       : 'No model IDs have been reported by your agents yet. You can still add a pattern above.';
@@ -148,10 +148,10 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       setStatus('Not applied: another tab changed these rules. Reload saved rules before applying your draft.', true);
       return;
     }
-    const parsed = parseCharacterRules(rows.map(({ pattern, character }) => ({ pattern, character })));
+    const parsed = parseCharacterRules(rows);
     for (const row of rows) {
       const input = rulesEl.querySelector<HTMLInputElement>(`[data-row="${row.key}"] [data-field="pattern"]`);
-      input?.setAttribute('aria-invalid', String(!parseCharacterRules([{ pattern: row.pattern, character: row.character }])));
+      input?.setAttribute('aria-invalid', String(!parsed && !parseCharacterRules([row])));
     }
     if (!parsed) {
       setStatus('Not applied: finish or remove empty or invalid model patterns.', true);
@@ -186,10 +186,15 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     onChange();
   }
 
+  function rowIndex(target: HTMLElement): number {
+    const key = Number(target.closest<HTMLElement>('[data-row]')?.dataset.row);
+    return rows.findIndex((row) => row.key === key);
+  }
+
   dialog.addEventListener('input', (event) => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || target.dataset.field !== 'pattern') return;
-    const row = rows.find((item) => String(item.key) === target.closest<HTMLElement>('[data-row]')?.dataset.row);
+    const row = rows[rowIndex(target)];
     if (!row) return;
     row.pattern = target.value;
     target.removeAttribute('aria-invalid');
@@ -199,7 +204,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     const target = event.target;
     if (!(target instanceof HTMLSelectElement)) return;
     if (target === observed) { renderObserved(); return; }
-    const row = rows.find((item) => String(item.key) === target.closest<HTMLElement>('[data-row]')?.dataset.row);
+    const row = rows[rowIndex(target)];
     if (!row || target.dataset.field !== 'character') return;
     row.character = target.value as CharacterRule['character'];
     updatePreview(row);
@@ -207,7 +212,7 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
   });
   dialog.addEventListener('click', (event) => {
     const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
-    if (!target) return;
+    if (!target || target.disabled) return;
     const action = target.dataset.action;
     if (action === 'close') { close(); return; }
     if (action === 'apply') { apply(); return; }
@@ -221,16 +226,14 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
       return;
     }
     if (action === 'add' || action === 'observed') {
-      if (rows.length >= 64) return;
       const pattern = action === 'observed' ? observed.value : '';
-      if (action === 'observed' && (!pattern || pattern.length > 160 || pattern.includes('*'))) return;
       const row: Row = { key: nextKey++, pattern, character: CHARACTERS[0].id };
       rows.push(row);
       markDirty();
       renderRows(row.key);
       return;
     }
-    const index = rows.findIndex((item) => String(item.key) === target.closest<HTMLElement>('[data-row]')?.dataset.row);
+    const index = rowIndex(target);
     if (index < 0) return;
     if (action === 'remove') {
       rows.splice(index, 1);
@@ -281,6 +284,10 @@ export function mountModelCharacterEditor(dialog: HTMLDialogElement, onChange: (
     }
   });
   store.onChange(() => { if (dialog.open) renderObserved(); });
-  theme.onChange(() => { if (dialog.open) renderArt(); });
+  theme.onChange(() => {
+    if (!dialog.open) return;
+    renderArt();
+    for (const row of rows) updatePreview(row);
+  });
   return { open, close };
 }

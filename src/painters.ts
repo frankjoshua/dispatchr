@@ -5,7 +5,7 @@ import * as farm from './farm';
 import * as lab from './lab';
 import * as cubicles from './cubicles';
 import type { ThemeId } from './theme';
-import type { EffortTier } from './inference';
+import { characterIdFor, type EffortTier } from './inference';
 
 // The painted themes (everything but the neon city, which map.ts draws itself). Each is one module
 // with the same parts: map.ts owns the camera, layout, labels and effects and asks the active theme's
@@ -95,3 +95,9 @@ const PAINTERS: Partial<Record<ThemeId, Painter>> = { farm: farm.painter, lab: l
 
 /** The active theme's painter; null for the neon city. */
 export const painterFor = (id: ThemeId): Painter | null => PAINTERS[id] ?? null;
+
+/** The same portrait for the card, character editor and Legend. */
+export function portraitArt(theme: ThemeId, cast: string, kind = cast): string {
+  const id = characterIdFor(cast);
+  return painterFor(theme)?.unitArt(kind, id) ?? `n_robot_${id}`;
+}

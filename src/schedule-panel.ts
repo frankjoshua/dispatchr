@@ -1,11 +1,12 @@
 import type { Schedule, ScheduleLocation } from './schedule-types';
-import type { ScheduleClassification } from './schedule-rules';
-import { classifySchedule, groupSchedules, scheduleCountdown } from './schedule-rules';
+import type { ScheduleState } from './schedule-store';
+import { classifySchedule, groupSchedules, scheduleCountdown, type ScheduleClassification } from './schedule-rules';
+import { node, setText, trackPress } from './dom';
 import './schedule-panel.css';
 
 export interface UpcomingInput {
   schedules: readonly Schedule[];
-  state: 'loading' | 'ready' | 'unavailable' | 'forbidden' | 'error';
+  state: ScheduleState;
   error: string | null;
   spaceSlugs: ReadonlySet<string>;
   navigableAgents: ReadonlySet<string>;
@@ -14,11 +15,6 @@ export interface UpcomingInput {
 export interface UpcomingPanel {
   render(input: UpcomingInput): void;
   setAgent(id: string | null): void;
-}
-
-interface TargetControl {
-  element: HTMLElement;
-  navigable: boolean;
 }
 
 interface ScheduleRow {
@@ -30,7 +26,7 @@ interface ScheduleRow {
   purpose: HTMLElement;
   source: HTMLElement;
   targets: HTMLElement;
-  targetControls: Map<string, TargetControl>;
+  targetControls: Map<string, HTMLElement>;
   noTargets: HTMLElement;
   hiddenTargets: HTMLElement;
   nextLabel: HTMLElement;
@@ -41,14 +37,12 @@ interface ScheduleRow {
   info: HTMLElement;
 }
 
-const localTime = new Intl.DateTimeFormat(undefined, {
+const timeFormat: Intl.DateTimeFormatOptions = {
   year: 'numeric', month: 'short', day: 'numeric',
   hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
-});
-const localFractionalTime = new Intl.DateTimeFormat(undefined, {
-  year: 'numeric', month: 'short', day: 'numeric',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, timeZoneName: 'short',
-});
+};
+const localTime = new Intl.DateTimeFormat(undefined, timeFormat);
+const localFractionalTime = new Intl.DateTimeFormat(undefined, { ...timeFormat, fractionalSecondDigits: 3 });
 
 function exactTime(value: string | null): string {
   if (value === null) return 'Not reported';
@@ -61,35 +55,29 @@ function locationText(location: ScheduleLocation): string {
   return `${location.label} (${location.kind})${location.ref ? ` · reference: ${location.ref}` : ''}`;
 }
 
-function setText(element: HTMLElement, text: string): void {
-  if (element.textContent !== text) element.textContent = text;
+function targetName(schedules: readonly Schedule[], id: string) {
+  for (const schedule of schedules) {
+    const match = schedule.agents.find((agent) => agent.id === id);
+    if (match) return match.name;
+  }
 }
 
 export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): UpcomingPanel {
   el.classList.add('schedule-panel');
-  const header = document.createElement('header');
-  header.className = 'schedule-panel-header';
-  const heading = document.createElement('h2');
-  heading.textContent = 'Upcoming';
-  const filter = document.createElement('p');
-  filter.className = 'schedule-agent-filter';
-  const filterLabel = document.createElement('span');
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.textContent = 'Show all agents';
+  const header = node('header', 'schedule-panel-header');
+  const heading = node('h2', '', 'Upcoming');
+  const filter = node('p', 'schedule-agent-filter');
+  const filterLabel = node('span');
+  const clear = node('button', '', 'Show all agents');
   filter.append(filterLabel, clear);
   header.append(heading, filter);
-  const notice = document.createElement('p');
-  notice.className = 'schedule-notice';
+  const notice = node('p', 'schedule-notice');
   notice.setAttribute('role', 'status');
-  const list = document.createElement('ol');
-  list.className = 'schedule-list';
+  const list = node('ol', 'schedule-list');
   list.setAttribute('aria-label', 'Upcoming and unconfirmed schedules');
-  const paused = document.createElement('details');
-  paused.className = 'schedule-paused';
-  const pausedSummary = document.createElement('summary');
-  const pausedList = document.createElement('ol');
-  pausedList.className = 'schedule-list';
+  const paused = node('details', 'schedule-paused');
+  const pausedSummary = node('summary');
+  const pausedList = node('ol', 'schedule-list');
   pausedList.setAttribute('aria-label', 'Paused schedules');
   paused.append(pausedSummary, pausedList);
   el.append(header, notice, list, paused);
@@ -97,46 +85,32 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
   let input: UpcomingInput | null = null;
   let agentId: string | null = null;
   const rows = new Map<string, ScheduleRow>();
-  let pressedPointer: number | null = null;
   let queuedUpdate = false;
+  const pressed = trackPress(el, () => refresh(queuedUpdate));
 
   function createRow(schedule: Schedule): ScheduleRow {
-    const element = document.createElement('li');
-    element.className = 'schedule-row';
-    const title = document.createElement('div');
-    title.className = 'schedule-row-title';
-    const name = document.createElement('h3');
-    const status = document.createElement('span');
-    status.className = 'schedule-status';
+    const element = node('li', 'schedule-row');
+    const title = node('div', 'schedule-row-title');
+    const name = node('h3');
+    const status = node('span', 'schedule-status');
     title.append(name, status);
-    const space = document.createElement('p');
-    space.className = 'schedule-space';
-    const purpose = document.createElement('p');
-    purpose.className = 'schedule-purpose';
-    const next = document.createElement('p');
-    next.className = 'schedule-next';
-    const nextLabel = document.createElement('strong');
-    const time = document.createElement('time');
-    const countdown = document.createElement('span');
-    countdown.className = 'schedule-countdown';
+    const space = node('p', 'schedule-space');
+    const purpose = node('p', 'schedule-purpose');
+    const next = node('p', 'schedule-next');
+    const nextLabel = node('strong');
+    const time = node('time');
+    const countdown = node('span', 'schedule-countdown');
     next.append(nextLabel, time, countdown);
-    const targetsLabel = document.createElement('p');
-    targetsLabel.className = 'schedule-targets-label';
-    targetsLabel.textContent = 'Target agents';
-    const targets = document.createElement('div');
-    targets.className = 'schedule-targets';
-    const noTargets = document.createElement('p');
-    const hiddenTargets = document.createElement('p');
-    hiddenTargets.className = 'schedule-hidden-targets';
-    const source = document.createElement('p');
-    source.className = 'schedule-source';
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = 'Schedule details';
-    const freshness = document.createElement('p');
-    const running = document.createElement('p');
-    const info = document.createElement('pre');
-    details.append(summary, freshness, running, info);
+    const targetsLabel = node('p', 'schedule-targets-label', 'Target agents');
+    const targets = node('div', 'schedule-targets');
+    const noTargets = node('p');
+    const hiddenTargets = node('p', 'schedule-hidden-targets');
+    const source = node('p', 'schedule-source');
+    const details = node('details');
+    const freshness = node('p');
+    const running = node('p');
+    const info = node('pre');
+    details.append(node('summary', '', 'Schedule details'), freshness, running, info);
     element.append(title, space, purpose, next, targetsLabel, targets, noTargets, hiddenTargets, source, details);
     return {
       element, schedule, name, space, status, purpose, source, targets, targetControls: new Map(),
@@ -150,7 +124,8 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     setText(row.space, `Space: ${schedule.space_slug}`);
     setText(row.purpose, schedule.definition.summary);
     row.purpose.hidden = schedule.definition.summary === '';
-    setText(row.source, `Source: ${schedule.source.kind} · Definition location: ${locationText(schedule.source.location)}`);
+    const location = locationText(schedule.source.location);
+    setText(row.source, `Source: ${schedule.source.kind} · Definition location: ${location}`);
     const visible = schedule.agents.filter((agent) => schedule.execution.agent_ids.includes(agent.id));
     const ids = new Set<string>();
     for (let index = 0; index < visible.length; index++) {
@@ -158,30 +133,28 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
       ids.add(agent.id);
       const navigable = !agent.retired && current.navigableAgents.has(agent.id);
       let control = row.targetControls.get(agent.id);
-      if (!control || control.navigable !== navigable) {
-        const element = document.createElement(navigable ? 'button' : 'span');
-        element.className = 'schedule-target';
-        if (element instanceof HTMLButtonElement) {
-          element.type = 'button';
+      if (!control || (control instanceof HTMLButtonElement) !== navigable) {
+        const element = node(navigable ? 'button' : 'span', 'schedule-target');
+        if (navigable) {
           element.addEventListener('click', () => {
             if (input?.navigableAgents.has(agent.id) && !row.schedule.agents.find((target) => target.id === agent.id)?.retired) {
               onAgent(agent.id);
             }
           });
         }
-        control?.element.replaceWith(element);
-        control = { element, navigable };
+        control?.replaceWith(element);
+        control = element;
         row.targetControls.set(agent.id, control);
       }
       const label = `${agent.name} · ${agent.space_slug}${agent.retired ? ' · retired' : ''}`;
-      setText(control.element, label);
-      if (navigable) control.element.setAttribute('aria-label', `Show ${agent.name} on the map`);
+      setText(control, label);
+      if (navigable) control.setAttribute('aria-label', `Show ${agent.name} on the map`);
       const at = row.targets.children.item(index);
-      if (at !== control.element) row.targets.insertBefore(control.element, at);
+      if (at !== control) row.targets.insertBefore(control, at);
     }
     for (const [id, control] of row.targetControls) {
       if (ids.has(id)) continue;
-      control.element.remove();
+      control.remove();
       row.targetControls.delete(id);
     }
     row.noTargets.hidden = visible.length > 0;
@@ -189,13 +162,16 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     row.hiddenTargets.hidden = schedule.hidden_agent_count === 0;
     setText(row.hiddenTargets, `${schedule.hidden_agent_count} hidden target ${schedule.hidden_agent_count === 1 ? 'association' : 'associations'}`);
     const observation = schedule.observation;
+    const next = observation?.next_run_at ?? null;
+    setText(row.time, exactTime(next));
+    row.time.dateTime = row.time.title = next ?? '';
     const last = observation?.last_run;
     const lines = [
       `Native rule: ${schedule.definition.native ?? 'Not reported'}`,
       `Rule timezone: ${schedule.definition.timezone ?? 'Not reported'}`,
       `Native source enabled: ${schedule.enabled === null ? 'Unknown' : schedule.enabled ? 'Yes' : 'No'}`,
       `Native source key: ${schedule.source.key}`,
-      `Definition location: ${locationText(schedule.source.location)}`,
+      `Definition location: ${location}`,
       `Execution placement: ${locationText(schedule.execution.placement)}`,
       `Observed at: ${exactTime(observation?.observed_at ?? null)}`,
       `Fresh until: ${exactTime(observation?.fresh_until ?? null)}`,
@@ -222,12 +198,8 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     };
     setText(row.status, labels[evidence.kind]);
     row.status.dataset.kind = evidence.kind;
-    const next = row.schedule.observation?.next_run_at ?? null;
     setText(row.nextLabel, evidence.kind === 'paused' ? 'Last reported next run'
       : evidence.nextState === 'unconfirmed' ? 'Next run unconfirmed · last reported time' : 'Next run');
-    setText(row.time, exactTime(next));
-    row.time.dateTime = next ?? '';
-    row.time.title = next ?? '';
     setText(row.countdown, evidence.kind === 'paused' ? 'Native source disabled'
       : evidence.nextState === 'unconfirmed' ? 'Awaiting fresh source evidence'
       : evidence.nextRunAt === null ? 'Not reported' : scheduleCountdown(evidence.nextRunAt, now));
@@ -240,15 +212,15 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
 
   function refresh(dataChanged: boolean): void {
     if (!input) return;
-    if (pressedPointer !== null) { queuedUpdate ||= dataChanged; return; }
+    if (pressed()) { queuedUpdate ||= dataChanged; return; }
     queuedUpdate = false;
     const current = input;
     const scrollTop = el.scrollTop;
     const focused = document.activeElement;
     const hadFocus = focused instanceof HTMLElement && el.contains(focused);
     filter.hidden = agentId === null;
-    const targetName = agentId === null ? null : current.schedules.flatMap((schedule) => schedule.agents).find((agent) => agent.id === agentId)?.name;
-    setText(filterLabel, targetName ? `Schedules targeting ${targetName}` : 'Schedules targeting the selected agent');
+    const name = agentId === null ? null : targetName(current.schedules, agentId);
+    setText(filterLabel, name ? `Schedules targeting ${name}` : 'Schedules targeting the selected agent');
     let message = '';
     if (current.state === 'loading') message = 'Loading schedule inventory…';
     else if (current.state === 'unavailable') message = 'Schedule inventory is unavailable on this rostr API version.';
@@ -290,31 +262,21 @@ export function mountUpcoming(el: HTMLElement, onAgent: (id: string) => void): U
     setText(notice, message);
     if (hadFocus && document.activeElement !== focused) {
       if (focused.isConnected) focused.focus({ preventScroll: true });
-      else {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
+      else focusHeading();
     }
     el.scrollTop = scrollTop;
+  }
+
+  function focusHeading() {
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
   }
 
   clear.addEventListener('click', () => {
     agentId = null;
     refresh(false);
-    heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
+    focusHeading();
   });
-  el.addEventListener('pointerdown', (event) => { pressedPointer = event.pointerId; });
-  const finishPointer = (event: PointerEvent) => {
-    if (pressedPointer !== event.pointerId) return;
-    setTimeout(() => {
-      if (pressedPointer === event.pointerId) pressedPointer = null;
-      refresh(queuedUpdate);
-    }, 0);
-  };
-  window.addEventListener('pointerup', finishPointer);
-  window.addEventListener('pointercancel', finishPointer);
-  window.addEventListener('blur', () => { pressedPointer = null; refresh(queuedUpdate); });
   window.setInterval(() => {
     if (el.isConnected && el.getClientRects().length > 0 && document.visibilityState !== 'hidden') refresh(false);
   }, 1000);

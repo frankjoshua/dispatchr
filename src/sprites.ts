@@ -29,7 +29,7 @@ export function setShade(amount: number) {
   shadeStep = Math.round(Math.min(1, Math.max(0, amount)) / SHADE_STEP);
 }
 
-const BASE = `${import.meta.env.BASE_URL}art/`;
+export const spriteUrl = (name: string) => `${import.meta.env.BASE_URL}art/${name}.webp`;
 const entries = new Map<string, Entry>();
 
 function entry(name: string): Entry {
@@ -39,7 +39,7 @@ function entry(name: string): Entry {
   e = { img, ok: false, variants: {}, shaded: new Map() };
   const ref = e;
   img.onload = () => { ref.ok = true; };
-  img.src = `${BASE}${name}.webp`;
+  img.src = spriteUrl(name);
   entries.set(name, e);
   return e;
 }

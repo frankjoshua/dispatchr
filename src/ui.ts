@@ -3,6 +3,7 @@ import {
   spaceColor, statusIcon, statusOf, wholeNameHtml, type LinkLook,
 } from './format';
 import { agentByRef, refOf } from './agent-ref';
+import { trackPress } from './dom';
 import { hostVersion, launches, reports, runsIn } from './hosts';
 import type { MapTap, MapView } from './map';
 import type { api } from './api';
@@ -21,8 +22,9 @@ import { groupAgents, teamMembers } from './teams';
 import { byRecency, foldQuiet, isQuiet, type Item } from './presence';
 import { presence } from './presence-state';
 import { DIMMEST } from './recency';
-import { painterFor } from './painters';
-import { castFor, characterIdFor } from './inference';
+import { portraitArt } from './painters';
+import { spriteUrl } from './sprites';
+import { castFor } from './inference';
 import { serviceById, serviceOf } from './service';
 import { THEMES, theme } from './theme';
 import type { Agent, InferenceEffort, InferenceModel, RostrEvent } from './types';
@@ -46,8 +48,7 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => {
 
 // The agent's character from the map's art, as the card's portrait (the head end of the sprite).
 function portrait(a: Agent): string {
-  const cast = characterIdFor(castFor(a, characterSettings.rules));
-  const src = `${import.meta.env.BASE_URL}art/${painterFor(theme.id)?.unitArt(a.kind, cast) ?? `n_robot_${cast}`}.webp`;
+  const src = spriteUrl(portraitArt(theme.id, castFor(a, characterSettings.rules), a.kind));
   return `<img src="${src}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:50% 6%">`;
 }
 
@@ -71,8 +72,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   type SelectionMove = LoopMove | 'sync';
   const agentExists = (id: string) => store.agents.has(id);
   const navigationOrder = () => searchAgents(store.all.values(), '', store.lastActive, Date.now()).map((agent) => agent.id);
-  /** Whether the unit card is open (Show info); it shows the selected agent. */
-  let cardOpen = false;
   /** The agent the card shows, whose hourly spend is loaded; null while it is closed. */
   let cardFor: string | null = null;
   let feedSeq = 0;
@@ -98,27 +97,16 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
    * render starts with: true while it has to wait.
    */
   function pressGuard(el: HTMLElement, render: () => void): () => boolean {
-    let pointer: number | null = null, dirty = false;
-    const flush = () => {
-      if (!dirty || pointer !== null) return;
+    let dirty = false;
+    const pressed = trackPress(el, () => {
+      if (!dirty || pressed()) return;
       dirty = false;
       render();
-    };
-    el.addEventListener('pointerdown', (e) => { pointer = e.pointerId; });
-    const release = (e: PointerEvent) => {
-      if (pointer !== e.pointerId) return;
-      // Let the native click dispatch before applying the queued redraw.
-      setTimeout(() => {
-        if (pointer === e.pointerId) pointer = null;
-        flush();
-      }, 0);
-    };
-    window.addEventListener('pointerup', release);
-    window.addEventListener('pointercancel', release);
-    window.addEventListener('blur', () => { pointer = null; flush(); });
+    });
     return () => {
-      if (pointer !== null) dirty = true;
-      return pointer !== null;
+      if (!pressed()) return false;
+      dirty = true;
+      return true;
     };
   }
 
@@ -139,25 +127,19 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const agent = selected ? store.agents.get(selected) : undefined;
     history.replaceState(null, '', agent ? `#agent=${encodeURIComponent(refOf(agent, store.all.values()))}` : location.pathname + location.search);
     markSelectedRows();
-    if (!selected) cardOpen = false;
-    syncCard();
+    showCard(cardFor !== null);
     renderRoster();
     loopBar.render();
     renderLedger();
   }
 
   function showCard(open: boolean) {
-    cardOpen = open && selected !== null;
-    syncCard();
-  }
-
-  function syncCard() {
-    const shown = cardOpen ? selected : null;
+    const shown = open ? selected : null;
     if (shown !== cardFor) {
       cardFor = shown;
       usage.watch(shown);
     }
-    document.body.classList.toggle('has-card', cardOpen);
+    document.body.classList.toggle('has-card', shown !== null);
     renderCard();
   }
 
@@ -427,11 +409,12 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   // opens its terminal.
 
   let rowTap: { id: string; at: number; timer: number } | null = null;
-  let rosterPointer: number | null = null;
   let rosterDirty = false;
+  window.addEventListener('blur', cancelRowTap);
+  const rosterPressed = trackPress(roster, flushRoster);
 
   function flushRoster() {
-    if (rosterDirty && rosterPointer === null && rowTap === null) renderRoster();
+    if (rosterDirty && rowTap === null) renderRoster();
   }
 
   function cancelRowTap() {
@@ -441,7 +424,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
 
   function renderRoster() {
     // A live reorder must not move or replace the second click's target.
-    if (rosterPointer !== null || rowTap !== null) { rosterDirty = true; return; }
+    if (rosterPressed() || rowTap !== null) { rosterDirty = true; return; }
     rosterDirty = false;
     const all = [...store.agents.values()];
     const agents = all.filter((a) => !presence.packed.has(a.id));
@@ -572,18 +555,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
 
   // A tap on an agent selects it at once and, after a double-tap's length, flies there; two taps open its
   // terminal, as on the map (Shift: its own tab).
-  roster.addEventListener('pointerdown', (e) => { rosterPointer = e.pointerId; });
-  const finishRosterPointer = (e: PointerEvent) => {
-    if (rosterPointer !== e.pointerId) return;
-    // Let the native click dispatch before applying queued redraws.
-    setTimeout(() => {
-      if (rosterPointer === e.pointerId) rosterPointer = null;
-      flushRoster();
-    }, 0);
-  };
-  window.addEventListener('pointerup', finishRosterPointer);
-  window.addEventListener('pointercancel', finishRosterPointer);
-  window.addEventListener('blur', () => { rosterPointer = null; cancelRowTap(); flushRoster(); });
   roster.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.closest('[data-artifacts], [data-schedules]')) { cancelRowTap(); return; }
@@ -625,7 +596,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     if (!a) { draw(card, ''); return; }
     const k = kindOf(a.kind), st = statusOf(a.status);
     const team = store.reports(a.id), links = linksOf(a);
-    const goto = (b: Agent) => `<button type="button" class="goto" data-goto="${esc(b.id)}" data-k="goto/${esc(b.id)}" style="--s:${statusOf(b.status).c}"><i></i>${esc(b.name)}</button>`;
     const host = hostOf(a.node_id), where = runsIn(a);
     const since = store.statusSince.get(a.id);
     const space = store.spaces.get(a.space_id);
@@ -662,7 +632,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
           ${a.artifacts?.length ? `<dt>artifacts</dt><dd><button type="button" class="chip" data-artifacts="${esc(a.id)}" data-k="artifacts">${iconSvg('artifacts')} ${a.artifacts.length} artifacts</button></dd>` : ''}
           ${scheduleCount ? `<dt>upcoming</dt><dd><button type="button" class="chip" data-schedules="${esc(a.id)}" data-k="schedules">${iconSvg('clock')} ${scheduleCount} schedules</button></dd>` : ''}
           ${a.reports_to ? `<dt>reports to</dt><dd>${reportsTo(a)}</dd>` : ''}
-          ${team.length ? `<dt>team</dt><dd class="team">${team.map(goto).join('')}</dd>` : ''}
+          ${team.length ? `<dt>team</dt><dd class="team">${team.map(agentButton).join('')}</dd>` : ''}
           <dt>folder</dt><dd class="path" title="${esc(a.cwd)}">${esc(a.cwd)}</dd>
           <dt>${esc(host.instance)}</dt><dd>${where ? `<code>${esc(where)}</code>` : '<span class="dim">not reported</span>'}</dd>
           <dt>computer</dt><dd>${esc(a.node_name)} <span style="color:${nodeStateOf(node?.state ?? a.node_state).c}">${esc(nodeStateOf(node?.state ?? a.node_state).label)}</span>${host.name ? ` · ${esc(host.name)}` : ''}</dd>
@@ -699,6 +669,11 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     if (next) next.scrollTop = top;
   }
 
+  function agentButton(a: Agent): string {
+    const id = esc(a.id);
+    return `<button type="button" class="goto" data-goto="${id}" data-k="goto/${id}" style="--s:${statusOf(a.status).c}"><i></i>${esc(a.name)}</button>`;
+  }
+
   /** Who the agent reports to, as the card shows it: a link to an agent on the map, else plain words. */
   function reportsTo(a: Agent): string {
     const r = a.reports_to;
@@ -706,7 +681,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     if (!('type' in r)) return `<span class="dim">an agent in a space you can't see</span>`;
     if (r.type === 'person') return `${esc(r.name)} <span class="dim">· person</span>`;
     const boss = store.agents.get(r.agent_id);
-    if (boss) return `<button type="button" class="goto" data-goto="${esc(boss.id)}" data-k="goto/${esc(boss.id)}" style="--s:${statusOf(boss.status).c}"><i></i>${esc(boss.name)}</button>${boss.space_slug === a.space_slug ? '' : ` <span class="dim">· ${esc(r.space)}</span>`}`;
+    if (boss) return agentButton(boss) + (boss.space_slug === a.space_slug ? '' : ` <span class="dim">· ${esc(r.space)}</span>`);
     return `${esc(r.name)} <span class="dim">· ${r.retired ? 'retired' : esc(r.space)}</span>`;
   }
 
@@ -825,8 +800,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     if (e.target instanceof HTMLElement && (e.target.closest('input, textarea, select') || e.target.isContentEditable)) return;
     // An open popover takes the key: its own Escape closes it, and nothing else.
     if (!settingsMenu.hidden || !filterMenu.hidden || !badgesDialog.hidden) return;
-    if (e.key === 'Escape') { if (!menu.hidden) closeMenu(); else if (cardOpen) showCard(false); else select(null); }
-    if (e.key === 'i' && selected) showCard(!cardOpen);
+    if (e.key === 'Escape') { if (!menu.hidden) closeMenu(); else if (cardFor !== null) showCard(false); else select(null); }
+    if (e.key === 'i' && selected) showCard(cardFor === null);
     if (e.key === 'f' || e.key === 'F') map.fit();
     if (e.key === '[') togglePanel('left');
     if (e.key === ']') togglePanel('right');
@@ -859,27 +834,21 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   // ─── settings menu (⚙): opens under its button, closes on a click outside or Escape
 
   const settingsBtn = $('#settings-btn'), settingsMenu = $('#settings-menu');
-  const optDetails = $<HTMLInputElement>('#opt-map-details');
-  optDetails.checked = settings.mapDetails;
-  optDetails.addEventListener('change', () => setSetting('mapDetails', optDetails.checked));
-  const optService = $<HTMLInputElement>('#opt-show-service');
-  optService.checked = settings.showService;
-  optService.addEventListener('change', () => { setSetting('showService', optService.checked); renderRoster(); });
-  const optDim = $<HTMLInputElement>('#opt-dim-quiet');
-  optDim.checked = settings.dimQuiet;
-  optDim.addEventListener('change', () => { setSetting('dimQuiet', optDim.checked); renderRoster(); });
-  const optPack = $<HTMLInputElement>('#opt-pack-quiet');
-  optPack.checked = settings.packQuiet;
-  optPack.addEventListener('change', () => { setSetting('packQuiet', optPack.checked); map.refresh(); });
-  const optSleep = $<HTMLInputElement>('#opt-hide-sleepers');
-  optSleep.checked = settings.hideSleepers;
-  optSleep.addEventListener('change', () => setSetting('hideSleepers', optSleep.checked));
-  const optAttention = $<HTMLInputElement>('#opt-navigation-attention');
-  optAttention.checked = settings.navigationAttentionOnly;
-  optAttention.addEventListener('change', () => {
-    setSetting('navigationAttentionOnly', optAttention.checked);
-    loopBar.render();
-  });
+  function bindCheckbox(selector: string, key: keyof typeof settings, changed?: () => void) {
+    const input = $<HTMLInputElement>(selector);
+    input.checked = settings[key];
+    input.addEventListener('change', () => {
+      setSetting(key, input.checked);
+      changed?.();
+    });
+  }
+  bindCheckbox('#opt-map-details', 'mapDetails');
+  bindCheckbox('#opt-show-service', 'showService', renderRoster);
+  bindCheckbox('#opt-dim-quiet', 'dimQuiet', renderRoster);
+  bindCheckbox('#opt-pack-quiet', 'packQuiet', () => map.refresh());
+  bindCheckbox('#opt-hide-sleepers', 'hideSleepers');
+  bindCheckbox('#opt-navigation-attention', 'navigationAttentionOnly', () => loopBar.render());
+
   // Badge rules change the map, units list and open card at once.
   const badgeEditor = mountBadgeEditor(badgesDialog, () => { map.refresh(); renderRoster(); loopBar.render(); renderCard(); });
   $('#open-badges').addEventListener('click', () => { openSettings(false); badgeEditor.open(); });
@@ -887,25 +856,18 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     map.refresh();
     renderCard();
   });
-  $('#open-model-characters').addEventListener('click', () => {
-    closeMenu();
-    artifactPanel.close();
-    badgeEditor.close();
-    openSearch(false);
-    openFilter(false);
-    openSettings(false);
-    characterEditor.open();
-  });
   const legend = mountLegend($('#legend'));
-  $('#legend').addEventListener('click', () => {
+  function openDialog(dialog: { open(): void }) {
     closeMenu();
     artifactPanel.close();
     badgeEditor.close();
     openSearch(false);
-    openSettings(false);
     openFilter(false);
-    legend.open();
-  });
+    openSettings(false);
+    dialog.open();
+  }
+  $('#open-model-characters').addEventListener('click', () => openDialog(characterEditor));
+  $('#legend').addEventListener('click', () => openDialog(legend));
   const openSettings = (open: boolean) => {
     settingsMenu.hidden = !open;
     settingsBtn.setAttribute('aria-expanded', String(open));
@@ -932,6 +894,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
   const filterBtn = $('#filter-btn'), filterMenu = $('#filter-menu'), filterCount = $('#filter-count'), filterbar = $('#filterbar');
   let feedStale = false;
   const spaceName = (slug: string) => [...store.spaces.values()].find((s) => s.slug === slug)?.name ?? slug;
+  const setOf = (kind?: string) => kind === 'space' ? filter.spaces : kind === 'service' ? filter.services : filter.tags;
 
   function renderFilter() {
     const n = filter.spaces.size + filter.tags.size + filter.services.size;
@@ -952,7 +915,6 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
       : '');
     if (!filterMenu.hidden) {
       const { spaces, tags, services } = facets(store.all.values(), filter);
-      const setOf = (kind: 'space' | 'service' | 'tag') => (kind === 'space' ? filter.spaces : kind === 'service' ? filter.services : filter.tags);
       const chip = (kind: 'space' | 'service' | 'tag', key: string, label: string, count: number, color?: string) =>
         `<button type="button" class="chip" data-filter-kind="${kind}" data-key="${esc(key)}" data-k="${kind}/${esc(key)}" aria-pressed="${setOf(kind).has(key)}"${color ? ` style="--c:${color}"` : ''}>${color ? '<i></i>' : ''}${esc(label)}<small>${count}</small></button>`;
       draw(filterMenu, `<h3>FILTER</h3>
@@ -982,16 +944,14 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const chip = t.closest<HTMLElement>('[data-filter-kind]');
     const key = chip?.dataset.key;
     if (chip && key) {
-      const set = chip.dataset.filterKind === 'space' ? filter.spaces : chip.dataset.filterKind === 'service' ? filter.services : filter.tags;
-      if (set.has(key)) set.delete(key);
-      else set.add(key);
+      const set = setOf(chip.dataset.filterKind);
+      if (!set.delete(key)) set.add(key);
       changeFilter();
     } else if (t.closest('[data-clear-filter]')) {
       filter.spaces.clear();
       filter.services.clear();
       filter.tags.clear();
       changeFilter();
-
     } else if (t.closest('[data-open-filter]')) openFilter(true);
     else if (!filterMenu.hidden && !t.closest('.filter')) openFilter(false);
   });
@@ -1094,18 +1054,22 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     const next = THEMES.find((t) => t.id === themeSel.value);
     if (next) theme.set(next.id);
   });
-  theme.onChange(() => {
-    themeSel.value = theme.id;
-    map.refresh(); // district colours are fixed when the world is built
-    feed.innerHTML = '';
-    feedSeq = 0;
-    renderStats();
+  function renderPanels() {
     renderNodes();
     renderRoster();
     renderCard();
     renderLedger();
     renderUpcoming();
     renderFeed();
+  }
+
+  theme.onChange(() => {
+    themeSel.value = theme.id;
+    map.refresh(); // district colours are fixed when the world is built
+    feed.innerHTML = '';
+    feedSeq = 0;
+    renderStats();
+    renderPanels();
   });
   addEventListener('hashchange', () => fromHash());
 
@@ -1119,12 +1083,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'>) {
     map.refresh();
     renderStats();
     renderConn();
-    renderNodes();
-    renderRoster();
-    renderCard();
-    renderLedger();
-    renderUpcoming();
-    renderFeed();
+    renderPanels();
     loopBar.render();
     if (!hashApplied && store.agents.size) { hashApplied = true; fromHash('step'); }
   });

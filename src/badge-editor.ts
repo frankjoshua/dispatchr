@@ -39,9 +39,8 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
     if (button) button.hidden = !reload;
   }
 
-  function apply(i: number) {
+  function apply(i: number, rules = parseRules(rows)) {
     if (reloadAvailable) return;
-    const rules = parseRules(rows);
     if (i >= 0 && rules.length !== rows.length) {
       saveStatus('Not saved: finish or remove the highlighted token rules.', true);
       return;
@@ -58,25 +57,25 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
     }
     saveStatus(`${i === ARTIFACT_ROW ? 'Artifact rule' : i === SCHEDULE_ROW ? 'Schedule rule' : 'Token rules'} saved in this browser.`);
     onChange();
-    renderSeen();
+    renderSeen(rules);
     const json = dialog.querySelector<HTMLTextAreaElement>('[data-json]');
     if (json && document.activeElement !== json) json.value = JSON.stringify(rules, null, 2);
   }
 
   /** Token names on the agents in view, with how many carry each and whether a rule takes it. */
-  function seen() {
+  function seen(rules: BadgeRule[]) {
     const count = new Map<string, number>();
     for (const a of store.agents.values()) for (const t of a.tokens ?? []) count.set(t.name, (count.get(t.name) ?? 0) + 1);
-    const patterns = parseRules(rows).map((r) => glob(r.name));
+    const patterns = rules.map((r) => glob(r.name));
     return [...count].sort((a, b) => a[0].localeCompare(b[0])).map(([name, n]) => ({ name, n, ruled: patterns.some((p) => p.test(name)) }));
   }
 
   /** The chips as last written: an unchanged list is left alone, so a press on a chip still lands. */
   let seenHtml: string | null = null;
-  function renderSeen() {
+  function renderSeen(rules = parseRules(rows)) {
     const el = dialog.querySelector('[data-seen]');
     if (!el) return;
-    const list = seen();
+    const list = seen(rules);
     const html = list.length
       ? list.map((t) => `<button type="button" class="chip${t.ruled ? ' ruled' : ''}" data-seen-name="${esc(t.name)}" title="${t.ruled ? 'has a rule' : 'add a rule for it'}">${esc(t.name)} <small>×${t.n}</small></button>`).join('')
       : '<p class="note">None of your agents carries a token yet. They come from where your agents run (herdr\'s plugins, T3 Code), through rostr.</p>';
@@ -112,7 +111,7 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
       <input data-f="icon" value="${esc(r.icon && !iconName(r.icon) ? r.icon : '')}" placeholder="or an emoji" aria-label="Emoji or symbol" maxlength="4">
     </div>` : ''}`;
 
-  function render() {
+  function render(rules = parseRules(rows)) {
     dialog.innerHTML = `
       <header><h3>BADGES</h3><button type="button" class="mini" data-act="close" aria-label="Close">✕</button></header>
       <p class="note${saveFailed ? ' error' : ''}" data-save-status role="status">${esc(saveMessage)}</p>
@@ -136,11 +135,11 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
       <h4>On your agents</h4>
       <div class="seen" data-seen></div>
       <details><summary>Share these rules (JSON)</summary>
-        <textarea data-json rows="6" spellcheck="false">${esc(JSON.stringify(parseRules(rows), null, 2))}</textarea>
+        <textarea data-json rows="6" spellcheck="false">${esc(JSON.stringify(rules, null, 2))}</textarea>
         <button type="button" class="chip" data-act="import">Use the rules above</button> <span class="note" data-json-note></span>
       </details>`;
     seenHtml = null;
-    renderSeen();
+    renderSeen(rules);
   }
 
   dialog.addEventListener('input', (e) => {
@@ -178,12 +177,11 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
     if (act === 'pick') { picking = picking === i ? null : i; render(); focus(`.rule[data-i="${i}"] [data-act="pick"]`); return; }
     const count = rows.length;
     const picked = ruleAt(i);
-    if (icon !== undefined && picked) { picked.icon = icon || undefined; picking = null; }
-    else if (act === 'add') rows.push({ name: '', icon: '@flag', color: NEW_COLOR, urgency: 'notice' });
+    if (icon !== undefined && picked) picked.icon = icon || undefined;
+    else if (act === 'add' || (seenName && !t.closest('.ruled'))) rows.push({ name: seenName ?? '', icon: '@flag', color: NEW_COLOR, urgency: 'notice' });
     else if (act === 'remove' && rows[i]) rows.splice(i, 1);
     else if (act === 'up' && i > 0) [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]];
     else if (preset) rows.push(...(PRESETS.find((p) => p.id === preset)?.rules ?? []).filter((r) => !rows.some((x) => x.name === r.name)).map((r) => ({ ...r })));
-    else if (seenName && !t.closest('.ruled')) rows.push({ name: seenName, icon: '@flag', color: NEW_COLOR, urgency: 'notice' });
     else if (act === 'import') {
       const note = dialog.querySelector('[data-json-note]');
       try {
@@ -200,8 +198,9 @@ export function mountBadgeEditor(dialog: HTMLElement, onChange: () => void): Bad
       }
     } else return;
     picking = null; // rows may have moved: no picker stays open on the wrong rule
-    render();
-    apply(icon !== undefined ? i : 0);
+    const rules = parseRules(rows);
+    render(rules);
+    apply(icon !== undefined ? i : 0, rules);
     focus(icon !== undefined ? `.rule[data-i="${i}"] [data-act="pick"]`
       : act === 'remove' ? '[data-act="add"]'
       : act === 'up' ? `.rule[data-i="${i}"] [data-act="up"]`

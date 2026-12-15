@@ -23,6 +23,9 @@ export function characterIdFor(value: string): CharacterId {
   return isCharacter(value) ? value : 'omp';
 }
 
+export const MAX_CHARACTER_RULES = 64;
+export const MAX_PATTERN_LENGTH = 160;
+
 export interface CharacterRule {
   pattern: string;
   character: CharacterId | 'runtime';
@@ -30,12 +33,12 @@ export interface CharacterRule {
 
 /** Invalid imports are rejected together, never partially applied. */
 export function parseCharacterRules(value: unknown): CharacterRule[] | null {
-  if (!Array.isArray(value) || value.length > 64) return null;
+  if (!Array.isArray(value) || value.length > MAX_CHARACTER_RULES) return null;
   const rules: CharacterRule[] = [];
   for (const entry of value) {
     if (!isObj(entry)) return null;
     const { pattern, character } = entry;
-    if (typeof pattern !== 'string' || pattern.length > 160 || !pattern.trim()) return null;
+    if (typeof pattern !== 'string' || pattern.length > MAX_PATTERN_LENGTH || !pattern.trim()) return null;
     if (character !== 'runtime' && !isCharacter(character)) return null;
     rules.push({ pattern: pattern.trim().toLowerCase(), character });
   }
