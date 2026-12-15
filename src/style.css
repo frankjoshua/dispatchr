@@ -1,6 +1,5 @@
 :root {
   --bg: #05080f;
-  --panel: rgba(8, 15, 27, 0.92);
   --line: rgba(110, 190, 255, 0.22);
   --txt: #d6e9ff;
   --dim: #6a83a0;
@@ -19,12 +18,10 @@
   --glow: rgba(94, 231, 255, 0.5);
   --sel-bg: rgba(77, 255, 154, 0.1);
   --track: rgba(110, 190, 255, 0.08);
-  --top-1: #0a1424;
   --top-2: #070d18;
   --float: rgba(6, 12, 22, 0.85);
   --sheet: rgba(6, 11, 20, 0.97);
   --on-accent: #04121a;
-  --radius: 0;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --display: 'Chakra Petch', 'IBM Plex Sans', sans-serif;
@@ -83,7 +80,6 @@
 /* Farm theme: parchment panels, wood frames, green ribbons, chunky buttons. The map paints itself (farm.ts). */
 body[data-theme='farm'] {
   --bg: #8cc456;
-  --panel: rgba(255, 246, 222, 0.97);
   --line: rgba(139, 94, 52, 0.38);
   --txt: #3e2a14;
   --dim: #8a6a45;
@@ -100,14 +96,11 @@ body[data-theme='farm'] {
   --hover: rgba(60, 154, 43, 0.1);
   --flash: rgba(60, 154, 43, 0.3);
   --glow: transparent;
-  --sel-bg: rgba(60, 154, 43, 0.15);
   --track: rgba(139, 94, 52, 0.15);
-  --top-1: #fff6d8;
   --top-2: #f3dfae;
   --float: rgba(255, 246, 222, 0.94);
   --sheet: rgba(255, 246, 222, 0.98);
   --on-accent: #ffffff;
-  --radius: 7px;
   --display: 'Fredoka', 'IBM Plex Sans', sans-serif;
 
   --edge: #8b5e34;
@@ -147,8 +140,6 @@ body[data-theme='farm'] {
   --btn-sh-press: inset 0 2px 4px rgba(90, 58, 28, 0.35), 0 1px 0 #8b5e34;
   --press: 2px;
   --on-bg: linear-gradient(180deg, #9ad866, #5aa83a 55%, #4a9030);
-  --on-fg: #ffffff;
-  --on-sh: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #2f6118;
   --row-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(255, 249, 232, 0.6));
   --row-hi-sh: inset 0 0 0 1px rgba(139, 94, 52, 0.3), 0 1px 0 rgba(139, 94, 52, 0.15);
   --row-sel: linear-gradient(180deg, #effadf, #d8efb9);
@@ -281,7 +272,7 @@ body.demo #who { display: none; }
 .badges-dialog [data-act='reload'][hidden] { display: none; }
 .badges-dialog .rules { display: grid; gap: 5px; }
 .badges-dialog .rule { display: grid; grid-template-columns: 24px minmax(0, 1fr) 30px 34px 76px 112px auto 24px; gap: 5px; align-items: center; }
-.badges-dialog .icon-btn { width: 30px; height: 26px; display: grid; place-items: center; font-size: 14px; }
+.badges-dialog .icon-btn { display: grid; place-items: center; }
 .badges-dialog .icon-btn.on { border-color: var(--cy); }
 .badges-dialog .picker { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border: 1px dashed var(--line); border-radius: var(--r-s, 0); }
 .badges-dialog .picker button { width: 32px; height: 32px; display: grid; place-items: center; background: none; border: 1px solid var(--line); border-radius: var(--r-s, 0); color: var(--txt); cursor: pointer; }
@@ -372,7 +363,6 @@ button.link { width: 100%; border: 0; background: none; text-align: left; cursor
 .link:hover, .link:focus-visible { background: var(--row-hi); outline: none; }
 @media (pointer: coarse) { .unit-menu .link { min-height: 44px; } }
 .card dd.links { display: flex; flex-wrap: wrap; gap: 4px; }
-.card dd.links .link { padding: 3px 8px; border: 1px solid var(--line); background: var(--row-hi); }
 /* A link with its two buttons, Open and New tab (the agent's own tab; "Its tab" while that is open). */
 .linkrow { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .linkrow .link { flex: 1; min-width: 0; }
@@ -384,7 +374,7 @@ button.link { width: 100%; border: 0; background: none; text-align: left; cursor
 .linkbtn:hover, .linkbtn:focus-visible { color: var(--cy); border-color: var(--cy); outline: none; }
 .linkbtn.on { color: var(--cy); border-color: var(--cy); }
 .card dd.links .linkrow { flex: 1 1 100%; flex-wrap: wrap; border: 1px solid var(--line); background: var(--row-hi); }
-.card dd.links .linkrow .link { flex: 1 1 100%; border: 0; background: none; }
+.card dd.links .linkrow .link { flex: 1 1 100%; padding: 3px 8px; border: 0; background: none; }
 .card dd.links .linkbtns { margin-left: auto; padding: 0 6px 6px; }
 .linkrow .link span { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: coarse) { .linkbtn { min-height: 44px; padding: 6px 12px; } }
@@ -783,7 +773,6 @@ body.fold-card .card .fold { transform: rotate(180deg); }
 .card ul.chans li { display: flex; align-items: center; gap: 8px; }
 .card ul.chans li i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .card ul.chans small { color: var(--dim); margin-left: auto; font-size: 10px; }
-.card .note { margin: 4px 0 0; font: 10px/1.4 var(--mono); color: var(--dim); }
 .recent { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 
 /* spend: card block, ledger */
@@ -864,7 +853,6 @@ body[data-theme='farm'] .gem {
   box-shadow: inset 0 0 0 2px #b8860b, 0 2px 0 #3e2510;
 }
 body[data-theme='farm'] .stat b, body[data-theme='farm'] .node .num { font-family: var(--display); }
-body[data-theme='farm'] .stat small { color: #8a6a45; }
 body[data-theme='farm'] .stat.spend b { text-shadow: none; }
 body[data-theme='farm'] .theme select { background-color: #fff6dc; }
 body[data-theme='farm'] .theme option { background: #fff6dc; color: #3e2a14; }
@@ -958,14 +946,12 @@ body[data-theme='farm'] .banner span { display: inline-block; margin-top: 12px; 
 /* A narrow phone bar keeps the gem, gives the wordmark's room to the spend counter. */
 @media (max-width: 430px) {
   .logo b { display: none; }
-  body[data-theme='farm'] .logo { padding-right: 6px; }
 }
 
 /* Keep in sync with PHONE in map.ts. */
 @media (max-width: 820px), (max-height: 500px) {
   #app {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'top' 'map' 'tabs';
   }
   .top { gap: 8px; padding: 5px 8px; padding-top: max(5px, env(safe-area-inset-top)); }

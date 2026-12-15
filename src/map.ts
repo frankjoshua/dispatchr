@@ -218,7 +218,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   let bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   let cores: P[] = [];
   let places: P[] = [];
-  interface Tally { agents: number; working: number; packed: number }
+  interface Tally { agents?: number; working?: number; packed?: number }
   const tallies = new Map<Island | District | TeamBlock, Tally>();
   /** agent id → its place's current (eased) height: the Stack. */
   const heights = new Map<string, number>();
@@ -967,7 +967,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ctx.save();
       ctx.translate(p.x + 2, p.y - 2);
       ctx.rotate(-1.35);
-      if (a) a.unit(paint, 0, 0, { shirt: kindOf(s.agent.kind), kind: s.agent.kind, cast: s.cast, effort: s.effort, working: false, walking: false, sway: 0, dead: true, seed: s.seed, flip: false, blocked: false });
+      if (a) a.unit(paint, 0, 0, { shirt: kindOf(s.agent.kind), cast: s.cast, effort: s.effort, working: false, walking: false, sway: 0, dead: true, seed: s.seed, flip: false, blocked: false });
       else if (lying) stand(ctx, lying, 0, 0, UNIT_H);
       else body(0, 0, P, 0.85, '#3a4656', glyph, 0);
       ctx.restore();
@@ -994,7 +994,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (a) {
       ctx.save();
       ctx.globalAlpha = alpha * (1 - f.warp * 0.6);
-      a.unit(paint, p.x, p.y - bob, { shirt: kindOf(s.agent.kind), kind: s.agent.kind, cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !ALIVE.has(st), seed: s.seed, flip, blocked: st === 'blocked' });
+      a.unit(paint, p.x, p.y - bob, { shirt: kindOf(s.agent.kind), cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !ALIVE.has(st), seed: s.seed, flip, blocked: st === 'blocked' });
       ctx.restore();
       if (f.phase === 'out') carry(s, p.x, p.y - bob, flip);
       return;
@@ -1053,7 +1053,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ctx.save();
       ctx.translate(p.x, p.y - bob);
       ctx.scale(0.75, 0.75);
-      a.unit(paint, 0, 0, { shirt: kindOf(kind), kind, cast: kind, effort: 0, working: busy, walking: false, sway: 0, dead: false, seed, flip: true, blocked: false });
+      a.unit(paint, 0, 0, { shirt: kindOf(kind), cast: kind, effort: 0, working: busy, walking: false, sway: 0, dead: false, seed, flip: true, blocked: false });
       ctx.restore();
       return;
     }
@@ -1985,15 +1985,13 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     places = [...world.slots.values()].map((s) => ({ x: s.gx + 1, y: s.gy + 1 }));
     tallies.clear();
     for (const i of world.islands) {
-      let agents = 0, working = 0;
+      let agents = 0;
       for (const d of i.districts) {
-        const tally = { agents: d.slots.length, working: workingIn(d.slots), packed: packedOn(i.id, d.id) };
-        tallies.set(d, tally);
-        agents += tally.agents;
-        working += tally.working;
-        for (const t of d.teams) tallies.set(t, { agents: t.slots.length, working: workingIn(t.slots), packed: 0 });
+        agents += d.slots.length;
+        tallies.set(d, { working: workingIn(d.slots), packed: packedOn(i.id, d.id) });
+        for (const t of d.teams) tallies.set(t, { working: workingIn(t.slots) });
       }
-      tallies.set(i, { agents, working, packed: packedOn(i.id) });
+      tallies.set(i, { agents, packed: packedOn(i.id) });
     }
   }
 

@@ -57,14 +57,11 @@ export interface TeamBlock extends Rect {
   manager: Slot;
   /** Everyone in it, nested teams included. */
   slots: Slot[];
-  /** 1 for a team straight in its district, 2 for one inside that, … */
-  depth: number;
 }
 
 export interface District extends Rect {
   id: string;
   name: string;
-  slug: string;
   color: string;
   slots: Slot[];
   /** Its teams at every depth, each before the teams inside it. */
@@ -111,8 +108,6 @@ interface Placing {
   district: District;
   island: Island;
   slots: Map<string, Slot>;
-  /** How many teams the box sits in. */
-  depth: number;
 }
 
 interface Group { id: string; name: string; slug: string; box: Box; w: number; d: number }
@@ -193,10 +188,10 @@ function teamBox(t: Team): Box {
     w, d,
     place(x0, y0, into) {
       const at = into.district.teams.length, from = into.district.slots.length;
-      inner.place(x0 + TEAM_PAD, y0 + TEAM_HEAD, { ...into, depth: into.depth + 1 });
+      inner.place(x0 + TEAM_PAD, y0 + TEAM_HEAD, into);
       const manager = into.slots.get(lead.id);
       if (!manager) return;
-      into.district.teams.splice(at, 0, { x0, y0, x1: x0 + w, y1: y0 + d, manager, slots: into.district.slots.slice(from), depth: into.depth + 1 });
+      into.district.teams.splice(at, 0, { x0, y0, x1: x0 + w, y1: y0 + d, manager, slots: into.district.slots.slice(from) });
     },
   };
 }
@@ -213,8 +208,8 @@ function groupsOf(agents: Agent[]): Group[] {
 }
 
 function addDistrict(island: Island, g: Group, x0: number, y0: number, slots: Map<string, Slot>) {
-  const district: District = { id: g.id, name: g.name, slug: g.slug, color: spaceColor(g.slug), x0, y0, x1: x0 + g.w, y1: y0 + g.d, slots: [], teams: [] };
-  g.box.place(x0 + DISTRICT_SIDE, y0 + DISTRICT_BACK, { district, island, slots, depth: 0 });
+  const district: District = { id: g.id, name: g.name, color: spaceColor(g.slug), x0, y0, x1: x0 + g.w, y1: y0 + g.d, slots: [], teams: [] };
+  g.box.place(x0 + DISTRICT_SIDE, y0 + DISTRICT_BACK, { district, island, slots });
   island.districts.push(district);
 }
 

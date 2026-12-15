@@ -282,7 +282,10 @@ export function parseRules(value: unknown): BadgeRule[] {
     if (typeof o.icon === 'string' && o.icon) {
       if (o.icon.startsWith('@')) { if (iconName(o.icon)) rule.icon = o.icon; } else rule.icon = [...o.icon].slice(0, 2).join('');
     }
-    if (typeof o.color === 'string' && COLOR.test(o.color)) rule.color = o.color.length === 4 ? `#${[...o.color.slice(1)].map((c) => c + c).join('')}`.toLowerCase() : o.color.toLowerCase();
+    if (typeof o.color === 'string' && COLOR.test(o.color)) {
+      const color = o.color.toLowerCase();
+      rule.color = color.length === 4 ? color.replace(/[0-9a-f]/g, '$&$&') : color;
+    }
     if (typeof o.urgency === 'string' && (URGENCIES as string[]).includes(o.urgency)) rule.urgency = o.urgency as Urgency;
     if (typeof o.show === 'string' && (SHOWS as string[]).includes(o.show)) rule.show = o.show as Show;
     else if (o.iconOnly === true) rule.show = 'icon'; // rules saved before show existed

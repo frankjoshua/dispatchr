@@ -246,7 +246,7 @@ class Usage {
   private async loadHours(agentId: string, notify = true) {
     const session = this.agents.get(agentId)?.session;
     const thisHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
-    const hours = new Array<number>(24).fill(0);
+    const hours = Array.from({ length: 24 }, () => 0);
     if (session) {
       const rows = await this.rows({ agent: agentId, from: new Date(thisHour - 23 * HOUR_MS).toISOString(), by: 'session,hour' }).catch(() => null);
       for (const r of rows ?? []) {

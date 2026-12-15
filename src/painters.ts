@@ -27,7 +27,6 @@ export interface Paint {
 export interface UnitLook {
   /** The agent kind's colours. */
   shirt: Kind;
-  kind: string;
   /** Viewer-selected character identity, independent of the reported runtime. */
   cast: string;
   effort: EffortTier;
