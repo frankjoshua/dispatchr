@@ -8,6 +8,7 @@ import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/fredoka/500.css';
 import '@fontsource/fredoka/700.css';
 import './style.css';
+import './farm.css';
 import './lab.css';
 import './cubicles.css';
 import { api } from './api';

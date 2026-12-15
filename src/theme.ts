@@ -154,7 +154,7 @@ export const theme = {
     if (id === current) return;
     current = id;
     try { localStorage.setItem(KEY, id); } catch { /* private mode: not remembered */ }
-    document.body.dataset.theme = id;
+    applyTheme();
     for (const fn of listeners) fn();
   },
   onChange(fn: () => void) { listeners.add(fn); },
@@ -163,4 +163,9 @@ export const theme = {
 /** The active palette. */
 export const pal = (): Palette => PALETTES[current];
 
-document.body.dataset.theme = current;
+function applyTheme() {
+  document.body.dataset.theme = current;
+  document.body.classList.toggle('painted', theme.painted);
+}
+
+applyTheme();
