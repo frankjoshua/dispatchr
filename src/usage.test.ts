@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { store } from './store';
 import { helpersOf, newestSessions, usage } from './usage';
-import type { Agent, UsageRow } from './types';
+import type { UsageRow } from './types';
+import { testAgent } from './test-fixtures';
 
 const HOUR_MS = 3_600_000;
 const row = (r: Partial<UsageRow>): UsageRow => ({ input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0, cost_complete: true, ...r });
@@ -86,13 +87,7 @@ describe('current session', () => {
 
   /** What usage shows for agent `one` with `recorded` as rostr's session for it, given `usageRows`. */
   async function shown(recorded: string | null, usageRows: UsageRow[]) {
-    const one: Agent = {
-      id: 'one', name: 'one', space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
-      kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: null,
-      session_id: recorded, resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
-      principal_id: 'principal-one', created_at: '2026-10-19T12:00:00Z', retired_at: null, status: 'idle',
-      node_state: 'online', channels: [], links: {}, reports_to: null,
-    };
+    const one = testAgent('one', { session_id: recorded });
     store.all = new Map([[one.id, one]]);
     rows = usageRows;
     await usage.refresh();

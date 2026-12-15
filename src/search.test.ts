@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { searchAgents } from './search';
 import type { Agent } from './types';
-
+import { testAgent } from './test-fixtures';
 const NOW = 1_000_000_000_000;
 const agent = (name: string, status = 'idle', workspace_label: string | null = null): Agent =>
-  ({ id: name, name, status, workspace_label }) as Agent;
+  testAgent(name, { status, workspace_label });
 const find = (agents: Agent[], query: string, last: ReadonlyMap<string, number> = new Map()) =>
   searchAgents(agents, query, last, NOW).map((a) => a.name);
 const ciSpeed = 'chore-ci-speed-improvements';

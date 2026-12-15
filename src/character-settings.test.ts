@@ -1,22 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { useBrowserStorage } from './test-fixtures';
 import type { CharacterRule } from './inference';
 
-// Fresh imports intentionally exercise page/tab loading boundaries; static imports cannot reload state.
 const KEY = 'dispatchr.model-characters';
 const fable: CharacterRule = { pattern: 'gpt-6.1-fable', character: 'fable' };
-let values: Map<string, string>;
-let storage: { getItem: Mock<(key: string) => string | null>; setItem: Mock<(key: string, value: string) => void> };
-
-beforeEach(() => {
-  vi.resetModules();
-  values = new Map();
-  storage = {
-    getItem: vi.fn((key: string) => values.get(key) ?? null),
-    setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
-  };
-  vi.stubGlobal('localStorage', storage);
-});
-afterEach(() => { vi.unstubAllGlobals(); });
+const { values, storage } = useBrowserStorage();
 
 async function anotherTab() {
   vi.resetModules();

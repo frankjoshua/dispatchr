@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { KNOWN_SERVICES, serviceById, serviceOf } from './service';
-import type { Inference } from './types';
+import { observed } from './test-fixtures';
 
-const model = (id: string | null, provider: string | null = null): { inference: Inference } => ({
-  inference: { model: { id, provider, source: 'omp-response', reported_at: null }, effort: null },
-});
+const model = (id: string | null, provider: string | null = null) => ({ inference: observed(id, provider) });
 
 describe('serviceOf', () => {
   it.each([

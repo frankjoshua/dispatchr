@@ -1,23 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { useBrowserStorage } from './test-fixtures';
 import { loopStops, stepLoop, workingLoop } from './loop';
 import type { loopState } from './loop-state';
 
 const KEY = 'dispatchr.visits';
 const all = ['a', 'b', 'c', 'd'];
-let values: Map<string, string>;
+const { values } = useBrowserStorage();
 type LoopState = typeof loopState;
 const shown = (state: LoopState, candidates = all) =>
   loopStops(workingLoop(candidates, state.order), state.dismissed, false, () => false);
-
-beforeEach(() => {
-  vi.resetModules();
-  values = new Map();
-  vi.stubGlobal('localStorage', {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); },
-  });
-});
-afterEach(() => { vi.unstubAllGlobals(); });
 
 async function reload() {
   vi.resetModules();

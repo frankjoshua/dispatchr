@@ -14,11 +14,7 @@ function record(id: string): Schedule {
   };
 }
 
-function pendingSnapshot() {
-  let resolve!: (value: ScheduleSnapshot) => void;
-  const promise = new Promise<ScheduleSnapshot>((done) => { resolve = done; });
-  return { promise, resolve };
-}
+const pendingSnapshot = () => Promise.withResolvers<ScheduleSnapshot>();
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });

@@ -1,12 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { facets } from './filter';
-import type { Agent } from './types';
+import { observed, testAgent } from './test-fixtures';
 
-/** A test agent: only the fields the rule reads (an unchecked cast; the rest of Agent is unused). */
-const agent = (space_slug: string, tags: string[], provider?: string): Agent => ({
-  space_slug, tags,
-  inference: provider ? { model: { id: 'm', provider, source: 'omp-response', reported_at: null }, effort: null } : null,
-}) as unknown as Agent;
+const agent = (space_slug: string, tags: string[], provider?: string) =>
+  testAgent(space_slug, { space_slug, tags, inference: provider ? observed('m', provider) : null });
 const none = { spaces: new Set<string>(), tags: new Set<string>(), services: new Set<string>() };
 
 it('keeps saved Antigravity filters working without a duplicate Google option', async () => {

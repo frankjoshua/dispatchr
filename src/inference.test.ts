@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CHARACTERS, castFor, characterIdFor, effortTier, modelFamily, parseCharacterRules, type CharacterRule } from './inference';
 import type { Inference } from './types';
-
+import { observed } from './test-fixtures';
 const effort = (configured: string | null, level: string | null): Inference => ({
   model: null, effort: { configured, level, source: 'omp-thinking', reported_at: null },
-});
-const observed = (id: string | null, provider: string | null = null): Inference => ({
-  model: { id, provider, source: 'omp-response', reported_at: null }, effort: null,
 });
 
 describe('effort tiers', () => {

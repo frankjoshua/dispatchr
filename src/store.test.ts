@@ -3,17 +3,9 @@ import { castFor, effortTier } from './inference';
 import { runTime } from './runs';
 import type { RostrSource, StreamItem } from './store';
 import type { Agent, Inference, RostrEvent } from './types';
-
+import { testAgent } from './test-fixtures';
 const AT = '2026-10-19T12:00:00Z';
-function agent(id: string): Agent {
-  return {
-    id, name: id, space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
-    kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: 'project',
-    session_id: null, resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
-    principal_id: `principal-${id}`, created_at: AT, retired_at: null, status: 'working', node_state: 'online',
-    channels: [], links: {}, tokens: [], artifacts: [], reports_to: null,
-  };
-}
+const agent = (id: string) => testAgent(id, { status: 'working', workspace_label: 'project', tokens: [], artifacts: [] });
 
 const observation = (model: string, configured: string | null, level: string | null): Inference => ({
   model: { id: model, provider: null, source: 'omp-response', reported_at: AT },

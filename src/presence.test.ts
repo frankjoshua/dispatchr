@@ -3,9 +3,9 @@ import { activeAt, ASLEEP_MS, byRecency, foldQuiet, isQuiet, packs, PACK_MS, sle
 import { DIMMEST } from './recency';
 import type { Team } from './teams';
 import type { Agent } from './types';
+import { testAgent } from './test-fixtures';
 
-/** A test agent: only the fields these rules read (an unchecked cast; the rest of Agent is unused). */
-const agent = (name: string, status = 'idle'): Agent => ({ id: name, name, status }) as unknown as Agent;
+const agent = (name: string, status = 'idle') => testAgent(name, { status });
 const NOW = 1_000_000_000_000;
 
 describe('activeAt', () => {

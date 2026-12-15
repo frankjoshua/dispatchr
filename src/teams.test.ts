@@ -1,17 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTeams, teamMembers, type Team } from './teams';
 import type { Agent } from './types';
-
-function agent(id: string): Agent {
-  return {
-    id, name: id, space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
-    kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: null,
-    session_id: null, resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
-    principal_id: `principal-${id}`, created_at: '2026-10-19T12:00:00Z', retired_at: null, status: 'idle',
-    node_state: 'online', channels: [], links: {}, reports_to: null,
-  };
-}
-
+import { testAgent as agent } from './test-fixtures';
 /** Agents by id, and who each reports to (`reports`: agent id → its manager's id). */
 function crew(ids: string[], reports: Record<string, string>) {
   const all = new Map(ids.map((id) => [id, agent(id)]));

@@ -1,21 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { useBrowserStorage } from './test-fixtures';
 import type { BadgeRule } from './badges';
 
 const RULES_KEY = 'dispatchr.badges';
 const comment: BadgeRule = { name: 'mr_comments', icon: '@comment', urgency: 'notice', color: '#f0883e', show: 'both' };
-let values: Map<string, string>;
-let storage: { getItem: ReturnType<typeof vi.fn>; setItem: ReturnType<typeof vi.fn> };
-
-beforeEach(() => {
-  vi.resetModules();
-  values = new Map();
-  storage = {
-    getItem: vi.fn((key: string) => values.get(key) ?? null),
-    setItem: vi.fn((key: string, value: string) => { values.set(key, value); }),
-  };
-  vi.stubGlobal('localStorage', storage);
-});
-afterEach(() => { vi.unstubAllGlobals(); });
+const { values, storage } = useBrowserStorage();
 
 async function anotherTab() {
   vi.resetModules();
