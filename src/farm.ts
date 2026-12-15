@@ -1,8 +1,9 @@
 import { rgba } from './format';
-import type { Painter, Paint, Pt, UnitLook } from './painters';
+import type { Painter, Paint, UnitLook } from './painters';
+import { drawDeck, hash, SLAB } from './drawing';
 import { SHADE, aspect, sprite, stand } from './sprites';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
-import { boxOutline, type Iso } from './shapes';
+import { boxOutline, type Iso, type Pt } from './shapes';
 import { CHARACTERS, characterIdFor } from './inference';
 
 // The farm theme's painter: a meadow, each computer a farm with a barn, each space a fenced field
@@ -10,9 +11,7 @@ import { CHARACTERS, characterIdFor } from './inference';
 // tended by a farmer. map.ts owns the camera, layout, labels and effects and calls these for the
 // parts that look different.
 
-const SLAB = 40;
 const FARMER_ART = Object.fromEntries(CHARACTERS.map(({ id }) => [id, `f_farmer_${id}`]));
-const hash = (a: number, b: number, c: number) => { const x = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return x - Math.floor(x); };
 
 // Screen-space meadow details, placed once.
 const tufts = Array.from({ length: 220 }, () => ({ x: Math.random(), y: Math.random(), s: 0.6 + Math.random() * 0.8, f: Math.random() < 0.12 }));
@@ -49,10 +48,9 @@ const GRASS: Record<string, string> = { online: '#8fd052', stale: '#c8c46a', off
 
 /** A raised plot of land: grass on top, soil strata on the sides. */
 function slab(p: Paint, r: Rect, state: string) {
-  const { ctx, iso, poly } = p;
+  const { ctx, iso, poly, grad } = p;
   const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
   const dn = (q: Pt, d = SLAB) => ({ x: q.x, y: q.y + d });
-  const grad = (y0: number, y1: number, a: string, b: string) => { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
   ctx.fillStyle = 'rgba(40,70,20,.18)';
   ctx.beginPath(); ctx.ellipse((D.x + B.x) / 2, (A.y + C.y) / 2 + SLAB + 16, (B.x - D.x) / 2 + 10, (C.y - A.y) / 2 + 6, 0, 0, Math.PI * 2); ctx.fill();
   poly([D, C, dn(C), dn(D)], grad(D.y, C.y + SLAB, '#9e6c3b', '#6b4322'));
@@ -87,10 +85,10 @@ function slab(p: Paint, r: Rect, state: string) {
 function field(p: Paint, d: District) {
   const { ctx, iso, poly } = p;
   poly([iso(d.x0, d.y0), iso(d.x1, d.y0), iso(d.x1, d.y1), iso(d.x0, d.y1)], 'rgba(120,80,30,.12)');
-  const posts: Pt[][] = [];
+  const posts: Pt[] = [];
   const edge = (x0: number, y0: number, x1: number, y1: number) => {
     const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0)));
-    for (let i = 0; i <= n; i++) posts.push([iso(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, 0)]);
+    for (let i = 0; i <= n; i++) posts.push(iso(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n));
     ctx.strokeStyle = '#b78450';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -104,7 +102,7 @@ function field(p: Paint, d: District) {
   ctx.strokeStyle = '#7a4f26';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  for (const [b] of posts) { ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 10); }
+  for (const b of posts) { ctx.moveTo(b.x, b.y); ctx.lineTo(b.x, b.y - 10); }
   ctx.stroke();
   // The sign, under the space's name.
   const sx = d.x0 + 0.35, sy = d.y0 + 0.35;
@@ -193,6 +191,10 @@ const STALK = { alive: '#3f8f2f', dead: '#9c7a4a' };
 
 /** The plot up to its tallest plants (they stand across all of it). */
 const cropShape = (iso: Iso, s: Slot, h: number): Pt[][] => [boxOutline(iso, s.gx + 0.1, s.gy + 0.1, 1.8, 1.8, h + 6)];
+const matureCrop = (kind: string) => kind === 'omp' ? 'f_corn' : kind === 'claude' ? 'f_sunflower' : 'f_wheat';
+const ART_SPOTS = [[0.55, 0.55], [1.45, 0.55], [0.55, 1.45], [1.45, 1.45]] as const;
+// Back to front, in order of increasing x + y.
+const FALLBACK_SPOTS = [[0, 0], [0, 1], [1, 0], [0, 2], [1, 1], [2, 0], [1, 2], [2, 1], [2, 2]] as const;
 
 /**
  * An agent's plot: 3×3 plants on tilled soil, `h` px tall. The crop follows the agent's kind
@@ -203,22 +205,20 @@ function crop(p: Paint, s: Slot, h: number, status: string, alive: boolean, shad
   const { ctx, iso, poly } = p;
   const t = p.t();
   const { gx, gy } = s;
-  poly([iso(gx + 0.1, gy + 0.1), iso(gx + 1.9, gy + 0.1), iso(gx + 1.9, gy + 1.9), iso(gx + 0.1, gy + 1.9)], p.ground('f_soil', gx, gy, 1.6) ?? (alive ? '#7a4a24' : '#8b6a48'));
-  if (!alive) poly([iso(gx + 0.1, gy + 0.1), iso(gx + 1.9, gy + 0.1), iso(gx + 1.9, gy + 1.9), iso(gx + 0.1, gy + 1.9)], 'rgba(170,140,100,.45)');
+  const soil = [iso(gx + 0.1, gy + 0.1), iso(gx + 1.9, gy + 0.1), iso(gx + 1.9, gy + 1.9), iso(gx + 0.1, gy + 1.9)];
+  poly(soil, p.ground('f_soil', gx, gy, 1.6) ?? (alive ? '#7a4a24' : '#8b6a48'));
+  if (!alive) poly(soil, 'rgba(170,140,100,.45)');
   ctx.strokeStyle = 'rgba(60,30,10,.5)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (const fy of [0.55, 1.0, 1.45]) { const a = iso(gx + 0.15, gy + fy), b = iso(gx + 1.85, gy + fy); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
   ctx.stroke();
-  if (shade > 0) poly([iso(gx + 0.1, gy + 0.1), iso(gx + 1.9, gy + 0.1), iso(gx + 1.9, gy + 1.9), iso(gx + 0.1, gy + 1.9)], `rgba(${SHADE.farm.join(',')},${shade})`);
+  if (shade > 0) poly(soil, `rgba(${SHADE.farm.join(',')},${shade})`);
   const working = status === 'working';
-  const speed = working ? 3.6 : 1.1, amp = working ? 4.5 : 1.6;
-  const plant = s.agent.kind === 'omp' ? 'corn' : s.agent.kind === 'claude' ? 'sunflower' : 'wheat';
+  const plant = matureCrop(s.agent.kind);
   if (plantArt(p, s, h, plant, alive, working)) return;
-  const spots: [number, number][] = [];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) spots.push([i, j]);
-  spots.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
-  for (const [i, j] of spots) {
+  const speed = working ? 3.6 : 1.1, amp = working ? 4.5 : 1.6;
+  for (const [i, j] of FALLBACK_SPOTS) {
     const px = gx + 0.45 + i * 0.55, py = gy + 0.45 + j * 0.55;
     const hs = h * (0.8 + 0.2 * hash(s.seed, i, j));
     const base = iso(px, py, 0);
@@ -240,7 +240,7 @@ function crop(p: Paint, s: Slot, h: number, status: string, alive: boolean, shad
       ctx.fill();
     }
     if (!alive || hs < 30) continue; // withered plots and seedlings carry no heads
-    if (plant === 'corn') {
+    if (plant === 'f_corn') {
       const c = at(0.72);
       ctx.fillStyle = '#f2c94c';
       ctx.beginPath(); ctx.ellipse(c.x + 2.5, c.y, 2.4, 5.5, 0.2, 0, Math.PI * 2); ctx.fill();
@@ -250,7 +250,7 @@ function crop(p: Paint, s: Slot, h: number, status: string, alive: boolean, shad
       ctx.beginPath();
       for (const a of [-0.6, 0, 0.6]) { ctx.moveTo(top.x, top.y); ctx.lineTo(top.x + Math.sin(a) * 5, top.y - Math.cos(a) * 5); }
       ctx.stroke();
-    } else if (plant === 'sunflower') {
+    } else if (plant === 'f_sunflower') {
       const r = 3 + Math.min(4, hs / 40);
       ctx.fillStyle = '#f9c80e';
       for (let k = 0; k < 8; k++) {
@@ -284,18 +284,15 @@ function sparkles(p: Paint, s: Slot, h: number) {
   }
 }
 
-const PLANTS: Record<string, string> = { corn: 'f_corn', sunflower: 'f_sunflower', wheat: 'f_wheat' };
-
 /** The art version of a plot: four plants from the art set, scaled to `h`, rustling in the wind. */
 function plantArt(p: Paint, s: Slot, h: number, plant: string, alive: boolean, working: boolean): boolean {
-  const name = !alive ? 'f_withered' : h < 34 ? 'f_sprout' : PLANTS[plant];
+  const name = !alive ? 'f_withered' : h < 34 ? 'f_sprout' : plant;
   const img = sprite(name);
   if (!img) return false;
   const { ctx, iso } = p;
   const t = p.t();
   const ratio = aspect(name);
-  const spots: [number, number][] = [[0.55, 0.55], [1.45, 0.55], [0.55, 1.45], [1.45, 1.45]];
-  for (const [i, j] of spots) {
+  for (const [i, j] of ART_SPOTS) {
     const k = hash(s.seed, i * 3, j * 7);
     const hs = !alive ? Math.min(h, 70) * (0.8 + 0.2 * k) : h < 34 ? Math.max(14, h * 0.9) : h * (0.85 + 0.15 * k);
     // Tall crops grow taller, not fatter: the width is capped.
@@ -555,20 +552,8 @@ function sky(p: Paint, bounds: { x0: number; y0: number; x1: number; y1: number 
 
 /** Column layout: a plank bridge between a computer's stacked slabs. */
 function bridge(p: Paint, a: Pt, b: Pt) {
-  const { ctx, iso, poly } = p;
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-  const px = (-dy / len) * 0.4, py = (dx / len) * 0.4;
-  const deck = [iso(a.x + px, a.y + py), iso(b.x + px, b.y + py), iso(b.x - px, b.y - py), iso(a.x - px, a.y - py)];
-  const steps = Math.max(2, Math.round(len / 0.35));
-  poly(deck, '#b07a43');
-  ctx.strokeStyle = 'rgba(90,55,25,.6)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let k = 1; k < steps; k++) {
-    const t = k / steps, l = iso(a.x + dx * t + px, a.y + dy * t + py), r = iso(a.x + dx * t - px, a.y + dy * t - py);
-    ctx.moveTo(l.x, l.y); ctx.lineTo(r.x, r.y);
-  }
-  ctx.stroke();
+  const { ctx } = p;
+  const { deck } = drawDeck(p, a, b, '#b07a43', 0.35, 'rgba(90,55,25,.6)');
   ctx.strokeStyle = '#6b4322';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(deck[0].x, deck[0].y - 6); ctx.lineTo(deck[1].x, deck[1].y - 6);
@@ -577,8 +562,7 @@ function bridge(p: Paint, a: Pt, b: Pt) {
 
 /** A working farmer carries a sheaf of its crop to the barn. */
 function carry(p: Paint, s: Slot, x: number, y: number, flip: boolean) {
-  const kind = s.agent.kind;
-  const img = sprite(kind === 'omp' ? 'f_corn' : kind === 'claude' ? 'f_sunflower' : 'f_wheat');
+  const img = sprite(matureCrop(s.agent.kind));
   if (img) stand(p.ctx, img, x, y + 9, 20, { rot: flip ? 0.5 : -0.5 });
 }
 

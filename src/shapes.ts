@@ -2,7 +2,7 @@
 // on whatever is drawn there rather than on a box around it. A tall, narrow tower in front would
 // otherwise take taps meant for the place showing beside it, behind.
 
-import type { Pt } from './painters';
+export interface Pt { x: number; y: number }
 
 /** World px for a ground point (x, y) in tiles, `z` px up. */
 export type Iso = (x: number, y: number, z?: number) => Pt;
@@ -30,8 +30,8 @@ export function hits(poly: readonly Pt[], p: Pt, slop = 0): boolean {
   return false;
 }
 
-function segmentDistance(p: Pt, a: Pt, b: Pt): number {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+export function segmentDistance(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }

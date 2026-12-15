@@ -5,7 +5,8 @@ import { painterFor, type Paint } from './painters';
 import { pal, theme } from './theme';
 import { presence } from './presence-state';
 import { sleeps } from './presence';
-import { boxOutline, hits } from './shapes';
+import { boxOutline, hits, type Pt as P } from './shapes';
+import { drawDeck, hash, SLAB } from './drawing';
 import { fitView, type Extent } from './framing';
 import { settings } from './settings';
 import { badgeLook, badgesInStack, iconName, type Badge, type BadgeAction, type IconName } from './badges';
@@ -27,7 +28,6 @@ import { serviceOf, type ServiceLook } from './service';
 
 const TW = 64;
 const TH = 32;
-const SLAB = 40; // island thickness (px)
 const MONO = '"IBM Plex Mono", ui-monospace, monospace';
 const SANS = '"IBM Plex Sans", system-ui, sans-serif';
 const art = () => painterFor(theme.id);
@@ -47,7 +47,6 @@ const NAME_TOP = 6;
 /** The camera's zoom range for the wheel and pinch; Fit may go further out to show everything. */
 const MIN_ZOOM = 0.2, MAX_ZOOM = 2.6;
 
-interface P { x: number; y: number }
 const iso = (x: number, y: number, z = 0): P => ({ x: ((x - y) * TW) / 2, y: ((x + y) * TH) / 2 - z });
 
 interface UnitFx {
@@ -107,7 +106,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   if (!maybeCtx) throw new Error('canvas 2d unavailable');
   const ctx = maybeCtx;
   // What a painted theme's painter borrows (painters.ts); the helpers below are hoisted function declarations.
-  const paint: Paint = { ctx, t: () => T, iso, poly, box, ground: groundPattern };
+  const paint: Paint = { ctx, t: () => T, iso, poly, box, grad: vgrad, ground: groundPattern };
   preload(['n_core', 'n_tree', 'n_lamp', 'n_drone', 'n_floor', 'n_wall', ...Object.values(ROBOT_ART)]);
   preload(art()?.sprites ?? []);
   theme.onChange(() => preload(art()?.sprites ?? []));
@@ -496,7 +495,6 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     ctx.moveTo(C.x, C.y); ctx.lineTo(Cb.x, Cb.y);
     ctx.stroke();
   }
-  const hash = (a: number, b: number, c: number) => { const x = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return x - Math.floor(x); };
   function ellipse(x: number, y: number, rx: number, ry: number) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); }
   /** A neon line's glow without shadowBlur, which phones redraw on the CPU every frame (the map ran at
    * 1 fps there): the path built so far, stroked wide and faint, then crisp. */
@@ -538,10 +536,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     const painted = art();
     for (const [a, b] of i.bridges) {
       if (painted) { painted.bridge(paint, a, b); continue; }
-      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-      const px = (-dy / len) * 0.4, py = (dx / len) * 0.4;
-      const deck = [iso(a.x + px, a.y + py), iso(b.x + px, b.y + py), iso(b.x - px, b.y - py), iso(a.x - px, a.y - py)];
-      poly(deck, 'rgba(14,30,52,.95)');
+      const { deck } = drawDeck(paint, a, b, 'rgba(14,30,52,.95)');
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.beginPath(); ctx.moveTo(deck[0].x, deck[0].y); ctx.lineTo(deck[1].x, deck[1].y);
@@ -697,31 +692,25 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   // ─── buildings and units
 
-  function look(s: Slot): { st: string; alive: boolean; P: Kind; col: string } {
-    const st = s.agent.status;
-    const alive = ALIVE.has(st);
-    const K = kindOf(s.agent.kind);
-    const P = st === 'missing' ? GHOST : alive ? K : DEAD;
-    return { st, alive, P, col: st === 'blocked' ? GOLD : alive ? K.c : '#56637a' };
-  }
-
   /** Lit windows show activity; on a textured wall only the lit ones are drawn. */
   function windows(s: Slot, h: number, col: string, lit: number, flick: number, textured = false) {
     const { gx, gy } = s, w = 2, d = 2, rs = 11, cs = 0.5, ww = 0.28, wh = 5, m = 10, fr = Math.floor(T * flick);
-    const on = new Path2D(), off = new Path2D();
+    const on = new Path2D(), off = textured ? null : new Path2D();
     const q = (p: Path2D, a: P, b: P, c: P, e: P) => { p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); p.lineTo(c.x, c.y); p.lineTo(e.x, e.y); p.closePath(); };
     let r = 0;
     for (let z = m; z < h - m + 1; z += rs, r++) {
       for (let i = 0; i * cs < w - 0.05; i++) {
         const x = gx + cs * 0.25 + i * cs;
-        q(hash(s.seed, r, i + fr * (1 + (i % 3))) < lit ? on : off, iso(x, gy + d, z), iso(x + ww, gy + d, z), iso(x + ww, gy + d, z + wh), iso(x, gy + d, z + wh));
+        const path = hash(s.seed, r, i + fr * (1 + (i % 3))) < lit ? on : off;
+        if (path) q(path, iso(x, gy + d, z), iso(x + ww, gy + d, z), iso(x + ww, gy + d, z + wh), iso(x, gy + d, z + wh));
       }
       for (let i = 0; i * cs < d - 0.05; i++) {
         const y = gy + cs * 0.25 + i * cs;
-        q(hash(s.seed + 9, r, i + fr * (1 + (i % 2))) < lit ? on : off, iso(gx + w, y, z), iso(gx + w, y + ww, z), iso(gx + w, y + ww, z + wh), iso(gx + w, y, z + wh));
+        const path = hash(s.seed + 9, r, i + fr * (1 + (i % 2))) < lit ? on : off;
+        if (path) q(path, iso(gx + w, y, z), iso(gx + w, y + ww, z), iso(gx + w, y + ww, z + wh), iso(gx + w, y, z + wh));
       }
     }
-    if (!textured) {
+    if (off) {
       ctx.fillStyle = 'rgba(150,190,240,.06)';
       ctx.fill(off);
     }
@@ -736,7 +725,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   function drawBuilding(s: Slot) {
     const { gx, gy } = s;
     const h = heightOf(s);
-    const { st, alive, col } = look(s);
+    const st = s.agent.status, alive = ALIVE.has(st);
     const a = art();
     if (a) {
       a.place(paint, s, h, st, alive, shadeOf(s));
@@ -753,6 +742,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       roofRing(s, h);
       return;
     }
+    const col = st === 'blocked' ? GOLD : alive ? kindOf(s.agent.kind).c : '#56637a';
     const sc = s.district.color;
     const D0 = iso(gx, gy + 2, h), C0 = iso(gx + 2, gy + 2, h), Cb = iso(gx + 2, gy + 2), Db = iso(gx, gy + 2), Bb = iso(gx + 2, gy), B0 = iso(gx + 2, gy, h);
     const wall = pattern(ctx, 'n_wall');
@@ -793,7 +783,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     drawFlag(s, sc, h);
     drawAntenna(s, h);
     ctx.globalAlpha = 1;
-    if (st === 'working') { const c = iso(gx + 1, gy + 1, h + 30 + Math.sin(T * 2.5 + s.seed) * 3); crystal(c.x, c.y, 5, kindOf(s.agent.kind).c); }
+    if (st === 'working') { const c = iso(gx + 1, gy + 1, h + 30 + Math.sin(T * 2.5 + s.seed) * 3); crystal(c.x, c.y, 5, col); }
     if (st === 'blocked') {
       const c = iso(gx + 1, gy + 1, h + 8);
       ctx.save();
@@ -907,9 +897,9 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   function drawUnit(s: Slot) {
     const p = unitIso(s);
-    const { st, P } = look(s);
+    const st = s.agent.status, alive = ALIVE.has(st);
     const f = unitFx(s.agent.id);
-    const glyph = kindOf(s.agent.kind).glyph;
+    const shirt = kindOf(s.agent.kind);
     if (s.agent.id === selected) {
       ctx.save();
       const sel = pal().map.selected;
@@ -953,7 +943,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
         ctx.globalAlpha = 0.3 + ghost;
         stand(ctx, holo, p.x + (Math.random() < 0.06 ? 3 : 0), p.y - 4 - Math.sin(T * 1.5 + s.seed) * 2, UNIT_H);
         ctx.restore();
-      } else body(p.x, p.y - 4 - Math.sin(T * 1.5 + s.seed) * 2, P, ghost, '#5ee7ff', glyph, 0);
+      } else body(p.x, p.y - 4 - Math.sin(T * 1.5 + s.seed) * 2, GHOST, ghost, '#5ee7ff', shirt.glyph, 0);
       return;
     }
     ctx.globalAlpha = 0.45;
@@ -967,9 +957,9 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       ctx.save();
       ctx.translate(p.x + 2, p.y - 2);
       ctx.rotate(-1.35);
-      if (a) a.unit(paint, 0, 0, { shirt: kindOf(s.agent.kind), cast: s.cast, effort: s.effort, working: false, walking: false, sway: 0, dead: true, seed: s.seed, flip: false, blocked: false });
+      if (a) a.unit(paint, 0, 0, { shirt, cast: s.cast, effort: s.effort, working: false, walking: false, sway: 0, dead: true, seed: s.seed, flip: false, blocked: false });
       else if (lying) stand(ctx, lying, 0, 0, UNIT_H);
-      else body(0, 0, P, 0.85, '#3a4656', glyph, 0);
+      else body(0, 0, DEAD, 0.85, '#3a4656', shirt.glyph, 0);
       ctx.restore();
       return;
     }
@@ -986,7 +976,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     const walking = f.phase === 'out' || f.phase === 'back';
     // At the building a working unit bustles; on the road it strides (a bob per step and a sway).
     const bob = walking ? Math.abs(Math.sin(T * 11 + phase)) * 2.6
-      : st === 'working' ? Math.abs(Math.sin(T * 9 + phase)) * 2.2 : ALIVE.has(st) ? Math.sin(T * 2 + phase) * 0.8 : 0;
+      : st === 'working' ? Math.abs(Math.sin(T * 9 + phase)) * 2.2 : alive ? Math.sin(T * 2 + phase) * 0.8 : 0;
     const sway = walking ? Math.sin(T * 11 + phase) * 0.06 : 0;
     const alpha = st === 'node_offline' ? 0.4 : st === 'disabled' ? 0.55 : 1;
     const atWork = st === 'working' && f.phase === 'home';
@@ -994,12 +984,12 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     if (a) {
       ctx.save();
       ctx.globalAlpha = alpha * (1 - f.warp * 0.6);
-      a.unit(paint, p.x, p.y - bob, { shirt: kindOf(s.agent.kind), cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !ALIVE.has(st), seed: s.seed, flip, blocked: st === 'blocked' });
+      a.unit(paint, p.x, p.y - bob, { shirt, cast: s.cast, effort: s.effort, working: atWork, walking, sway, dead: !alive, seed: s.seed, flip, blocked: st === 'blocked' });
       ctx.restore();
       if (f.phase === 'out') carry(s, p.x, p.y - bob, flip);
       return;
     }
-    const robot = sprite(robotName(s), ALIVE.has(st) ? undefined : 'gray');
+    const robot = sprite(robotName(s), alive ? undefined : 'gray');
     if (robot) {
       // Squash and stretch: a quick stride while working, slow breathing at rest, a hop when blocked.
       const hop = st === 'blocked' ? Math.abs(Math.sin(T * 6 + phase)) * 5 : 0;
@@ -1011,15 +1001,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       if (f.phase === 'out') carry(s, p.x, p.y - bob, flip);
       return;
     }
-    const visor = st === 'blocked' ? GOLD : st === 'working' ? '#ffffff' : st === 'done' ? GREEN : ALIVE.has(st) ? '#9ff3ff' : '#3a4656';
-    body(p.x, p.y - bob, P, alpha * (1 - f.warp * 0.6), visor, glyph, heartbeat.get(s.island.id)?.blink ?? 0);
+    const visor = st === 'blocked' ? GOLD : st === 'working' ? '#ffffff' : st === 'done' ? GREEN : alive ? '#9ff3ff' : '#3a4656';
+    body(p.x, p.y - bob, alive ? shirt : DEAD, alpha * (1 - f.warp * 0.6), visor, shirt.glyph, heartbeat.get(s.island.id)?.blink ?? 0);
     if (st === 'working') {
       // Sparks off the keyboard: the one motion only working units have.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       for (let k = 0; k < 3; k++) {
         const t = (T * 1.6 + k / 3 + phase) % 1;
-        ctx.fillStyle = rgba(kindOf(s.agent.kind).c, 1 - t);
+        ctx.fillStyle = rgba(shirt.c, 1 - t);
         ctx.beginPath(); ctx.arc(p.x + 11 + t * 6, p.y - 16 - t * 14 + k * 3, 1.6, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
@@ -1088,7 +1078,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   const AT_BASE = 1.5;
 
   /** The point `d` tiles along a route, and the direction of travel there. */
-  function along(route: { x: number; y: number }[], d: number): { x: number; y: number; dx: number; dy: number } {
+  function along(route: P[], d: number): P & { dx: number; dy: number } {
     let left = d;
     for (let i = 1; i < route.length; i++) {
       const a = route[i - 1], b = route[i];
@@ -1103,15 +1093,13 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     return { x: route[0]?.x ?? 0, y: route[0]?.y ?? 0, dx: 0, dy: 0 };
   }
 
-  const routeLength = (r: { x: number; y: number }[]) => r.slice(1).reduce((n, q, i) => n + Math.hypot(q.x - r[i].x, q.y - r[i].y), 0);
-
   /**
    * Working: wait at the building, carry to the base, wait, walk back, again. Stopped working while
    * away: walk home and stay. Never teleports, so a status change shows as a unit turning round.
    */
   function stepWalker(s: Slot, dt: number) {
     const f = unitFx(s.agent.id);
-    const L = routeLength(s.route);
+    const L = s.routeLength;
     if (f.dist > L) f.dist = L;
     if (s.agent.status === 'working' && L > 0) {
       if (f.phase === 'home' && (f.timer += dt) > AT_HOME) { f.phase = 'out'; f.timer = 0; }
@@ -1624,13 +1612,12 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       if (!s) continue;
       const a = unitIso(s, 40), b = iso(s.gx + 1, s.gy + 1, heightOf(s) + 7);
       const c = { x: Math.min(a.x, b.x) - 40, y: (a.y + b.y) / 2 };
-      const at = (t: number): P => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * c.y + t * t * b.y });
       if (painted) {
         // Coins: a short trail of fading ones behind the leader.
         for (let k = 3; k >= 0; k--) {
           const t = e.t - k * 0.06;
           if (t < 0) continue;
-          const q = at(t);
+          const q = bez(a, c, b, t);
           painted.coin(paint, q.x, q.y, e.r + 1 - k * 0.6, 1 - k * 0.25);
         }
         continue;
@@ -1638,11 +1625,11 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       for (let k = 0; k < 10; k++) {
         const t = e.t - k * 0.025;
         if (t < 0) break;
-        const q = at(t);
+        const q = bez(a, c, b, t);
         ctx.fillStyle = rgba(gold, 1 - k / 10);
         ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(0.6, e.r - k * 0.35), 0, Math.PI * 2); ctx.fill();
       }
-      const q = at(e.t);
+      const q = bez(a, c, b, e.t);
       glow(q.x, q.y, e.r * 4, gold, 0.6);
     }
     ctx.restore();

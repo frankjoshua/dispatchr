@@ -1,8 +1,9 @@
 import { rgba } from './format';
-import type { Painter, Paint, Pt, UnitLook } from './painters';
+import type { Painter, Paint, UnitLook } from './painters';
+import { drawDeck, hash, SLAB } from './drawing';
 import { SHADE, aspect, sprite, stand } from './sprites';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
-import { boxOutline, columnOutline, type Iso } from './shapes';
+import { boxOutline, columnOutline, type Iso, type Pt } from './shapes';
 import { CHARACTERS, characterIdFor } from './inference';
 
 // The cubicles theme's painter: each computer an office floor (one storey of a building, carpet on
@@ -12,14 +13,12 @@ import { CHARACTERS, characterIdFor } from './inference';
 // corner. map.ts owns the camera, layout, labels and effects and calls these for the parts that
 // look different.
 
-const SLAB = 40;
 export const EFFORT_ART = [0, 1, 2, 3].map((tier) => `c_effort_${tier}`);
 export const WORKER_ART = Object.fromEntries(CHARACTERS.map(({ id: kind }) => [kind, {
   rest: `c_worker_${kind}`, wave: `c_wave_${kind}`,
   desk: [0, 1, 2, 3].map((tier) => `c_pose_${kind}_desk_${tier}`),
   walk: [0, 1, 2, 3].map((tier) => `c_pose_${kind}_walk_${tier}`),
 }]));
-const hash = (a: number, b: number, c: number) => { const x = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return x - Math.floor(x); };
 
 let lobby: CanvasPattern | null = null;
 
@@ -62,10 +61,9 @@ const CARPET: Record<string, string> = { online: '#cdbfa6', stale: '#d6c79a', of
 
 /** An office floor: carpet on top, the storey's edge (slab, window band) on the sides. */
 function slab(p: Paint, r: Rect, state: string) {
-  const { ctx, iso, poly } = p;
+  const { ctx, iso, poly, grad } = p;
   const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
   const dn = (q: Pt, d: number) => ({ x: q.x, y: q.y + d });
-  const grad = (y0: number, y1: number, a: string, b: string) => { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
   const up = state === 'online';
   // A tight drop shadow on the lobby floor, down and to the right (light from the top-left).
   const o = (q: Pt) => ({ x: q.x + 16, y: q.y + SLAB + 12 });
@@ -372,9 +370,8 @@ function worker(p: Paint, x: number, y: number, o: UnitLook) {
   const t = p.t();
   const names = WORKER_ART[characterIdFor(o.cast)];
   const wave = o.blocked && !o.dead ? sprite(names.wave) : null;
-  const posed = !o.dead && !o.blocked && (o.working || o.walking);
-  const name = posed ? (o.walking ? names.walk : names.desk)[o.effort] : names.rest;
-  const img = wave ?? sprite(name, o.dead ? 'gray' : undefined) ?? sprite(names.rest, o.dead ? 'gray' : undefined);
+  const pose = !o.dead && !o.blocked && (o.working || o.walking) ? sprite((o.walking ? names.walk : names.desk)[o.effort]) : null;
+  const img = wave ?? pose ?? sprite(names.rest, o.dead ? 'gray' : undefined);
   if (img) {
     // Blocked: jumping and waving both arms; working: a brisk bounce over the keys; otherwise breathing.
     const hop = o.blocked ? Math.abs(Math.sin(t * 7 + o.seed)) * 7 : 0;
@@ -540,11 +537,8 @@ function sky(p: Paint, bounds: { x0: number; y0: number; x1: number; y1: number 
 
 /** Column layout: a glass skybridge between a computer's stacked floors. */
 function bridge(p: Paint, a: Pt, b: Pt) {
-  const { ctx, iso, poly } = p;
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-  const px = (-dy / len) * 0.4, py = (dx / len) * 0.4;
-  const deck = [iso(a.x + px, a.y + py), iso(b.x + px, b.y + py), iso(b.x - px, b.y - py), iso(a.x - px, a.y - py)];
-  poly(deck, '#c7b99f');
+  const { ctx, poly } = p;
+  const { deck } = drawDeck(p, a, b, '#c7b99f');
   poly([deck[3], deck[2], { x: deck[2].x, y: deck[2].y + 5 }, { x: deck[3].x, y: deck[3].y + 5 }], '#9aa3ad');
   const up = (q: Pt) => ({ x: q.x, y: q.y - 11 });
   poly([deck[0], deck[1], up(deck[1]), up(deck[0])], 'rgba(170,210,240,.45)');

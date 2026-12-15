@@ -1,8 +1,9 @@
 import { kindOf, rgba } from './format';
-import type { Painter, Paint, Pt, UnitLook } from './painters';
+import type { Painter, Paint, UnitLook } from './painters';
+import { drawDeck, hash, SLAB } from './drawing';
 import { SHADE, aspect, sprite, stand } from './sprites';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
-import { boxOutline, columnOutline, type Iso } from './shapes';
+import { boxOutline, columnOutline, type Iso, type Pt } from './shapes';
 import { CHARACTERS, characterIdFor } from './inference';
 
 // The lab theme's painter: a clean research building. Each computer is a lab floor with a bioreactor
@@ -11,11 +12,9 @@ import { CHARACTERS, characterIdFor } from './inference';
 // mat, a still on top) run by a scientist. map.ts owns the camera, layout, labels and effects and
 // calls these for the parts that look different.
 
-const SLAB = 40;
 const SCIENTIST_ART = Object.fromEntries(CHARACTERS.map(({ id }) => [id, {
   work: `l_sci_${id}`, rest: `l_sci_${id}_rest`, alarm: `l_sci_${id}_alarm`,
 }]));
-const hash = (a: number, b: number, c: number) => { const x = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return x - Math.floor(x); };
 const TAU = Math.PI * 2;
 
 /** After hours (viewer's clock): 0 by day, up to 1 late at night, when the lab drops to its night lights. */
@@ -57,10 +56,9 @@ const WALL: Record<string, [string, string, string, string]> = {
 
 /** A lab floor: speckled vinyl in 1×1 tiles on top, white cladding with an instrument-blue band on the sides. */
 function slab(p: Paint, r: Rect, state: string) {
-  const { ctx, iso, poly } = p;
+  const { ctx, iso, poly, grad } = p;
   const A = iso(r.x0, r.y0), B = iso(r.x1, r.y0), C = iso(r.x1, r.y1), D = iso(r.x0, r.y1);
   const dn = (q: Pt, d = SLAB) => ({ x: q.x, y: q.y + d });
-  const grad = (y0: number, y1: number, a: string, b: string) => { const g = ctx.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
   const w = WALL[state] ?? WALL.offline;
   // A tight shadow: the slab's own footprint, a few px below its base, showing only as a lip under the front edges.
   poly([dn(A, SLAB + 4), dn(B, SLAB + 7), dn(C, SLAB + 9), dn(D, SLAB + 7)], 'rgba(40,70,110,.16)');
@@ -88,20 +86,8 @@ function slab(p: Paint, r: Rect, state: string) {
 
 /** Column layout: a steel catwalk with railings between a computer's stacked floors. */
 function bridge(p: Paint, a: Pt, b: Pt) {
-  const { ctx, iso, poly } = p;
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-  const px = (-dy / len) * 0.4, py = (dx / len) * 0.4;
-  const deck = [iso(a.x + px, a.y + py), iso(b.x + px, b.y + py), iso(b.x - px, b.y - py), iso(a.x - px, a.y - py)];
-  poly(deck, '#c6d1dc');
-  ctx.strokeStyle = '#8c9db0';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  const steps = Math.max(2, Math.round(len / 0.25));
-  for (let k = 1; k < steps; k++) {
-    const t = k / steps, l = iso(a.x + dx * t + px, a.y + dy * t + py), r = iso(a.x + dx * t - px, a.y + dy * t - py);
-    ctx.moveTo(l.x, l.y); ctx.lineTo(r.x, r.y);
-  }
-  ctx.stroke();
+  const { ctx } = p;
+  const { deck, len } = drawDeck(p, a, b, '#c6d1dc', 0.25, '#8c9db0');
   ctx.strokeStyle = '#6f8297';
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -228,7 +214,13 @@ const CAP_MIN = 30;
  * A drawn column: its modules' bases, the top, and the cap's vessel: liquid from y0 (bottom) to y1 (top)
  * around x, `w` half width, bubble scale `r`, and the mouth's y, where vapour leaves.
  */
-interface Column { top: Pt; tops: Pt[]; capTop: Pt; glass: { x: number; y0: number; y1: number; w: number; r: number; mouth: number } }
+interface Column {
+  x: number;
+  topY: number;
+  pitch: number;
+  moduleYs: number[];
+  glass: { x: number; y0: number; y1: number; w: number; r: number; mouth: number };
+}
 
 /** Floor mat and the column of stacked lab modules, `h` px tall: whole modules, then a still sized to fill the rest. */
 function bench(p: Paint, s: Slot, h: number, status: string, alive: boolean, shade = 0) {
@@ -290,7 +282,7 @@ function column(p: Paint, s: Slot, h: number, kind: string, alive: boolean): Col
   // Height is measured over the plot's centre: whole modules first, the cap takes the remainder.
   const reach = h + (front.y - centre.y);
   const n = Math.max(0, Math.floor((reach - CAP_MIN) / pitch));
-  const tops: Pt[] = [];
+  const moduleYs: number[] = [];
   let y = front.y;
   const first = BASE_MODULE[kind] ?? 0;
   let prev = -1;
@@ -301,7 +293,7 @@ function column(p: Paint, s: Slot, h: number, kind: string, alive: boolean): Col
     const img = sprite(MODULES[m], v);
     if (!img) return null;
     stand(ctx, img, front.x, y, mh, { w: MOD_W });
-    tops.push({ x: front.x, y });
+    moduleYs.push(y);
     y -= pitch;
   }
   // The cap stands on the top face's centre (or on the mat): a still, or a hot plate when there's little room.
@@ -320,21 +312,20 @@ function column(p: Paint, s: Slot, h: number, kind: string, alive: boolean): Col
   const glass = cap === 'l_still'
     ? { x: capBase.x + (flip ? 1 : -1) * cw * 0.06, y0: top + capH * 0.66, y1: top + capH * 0.5, w: cw * 0.1, r: capH / 45, mouth: top + capH * 0.25 }
     : { x: capBase.x, y0: top + capH * 0.48, y1: top + capH * 0.16, w: cw * 0.16, r: capH / 40, mouth: top + capH * 0.06 };
-  return { top: { x: front.x, y }, tops, capTop: { x: capBase.x, y: top }, glass };
+  return { x: capBase.x, topY: y, pitch, moduleYs, glass };
 }
 
 /** Status lights on each module's right face: the kind's colour chasing while working, amber when blocked, a steady green when done. */
 function leds(p: Paint, s: Slot, c: Column, status: string) {
   const { ctx } = p;
   const t = p.t();
-  const mh = MOD_W / aspect(MODULES[0]), pitch = mh * PITCH;
   const lit = new Path2D(), dim = new Path2D();
-  c.tops.forEach((q, k) => {
+  c.moduleYs.forEach((y, k) => {
     for (let i = 0; i < 3; i++) {
       const on = status === 'working' ? Math.sin(t * 9 - i * 1.4 - k * 0.8 + s.seed) > 0
         : status === 'blocked' ? Math.sin(t * 10) > 0 : status === 'done' ? true : i === 0;
       // Along the right face, parallel to its top edge (rising 1 px per 2 across).
-      const lx = q.x + 8 + i * 5, ly = q.y - pitch * 0.42 - (8 + i * 5) / 2;
+      const lx = c.x + 8 + i * 5, ly = y - c.pitch * 0.42 - (8 + i * 5) / 2;
       (on ? lit : dim).rect(lx - 1.4, ly - 1.4, 2.8, 2.8);
     }
   });
@@ -375,7 +366,7 @@ function beacon(p: Paint, c: Column, name: string, t: number, seed: number) {
   const { ctx } = p;
   const img = sprite(name);
   const red = name === 'l_beacon_red';
-  const x = c.capTop.x + 12, y = c.top.y - 8 - (c.tops.length ? 0 : -6);
+  const x = c.x + 12, y = c.topY - (c.moduleYs.length ? 8 : 2);
   const bh = red ? 30 : 18;
   const bob = red ? Math.abs(Math.sin(t * 7 + seed)) * 3 : 0;
   if (red) {

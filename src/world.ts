@@ -2,6 +2,7 @@ import { spaceColor } from './format';
 import { store } from './store';
 import { groupAgents, type Team } from './teams';
 import { fnv1a } from './hash';
+import { segmentDistance, type Pt } from './shapes';
 import type { Agent, RNode } from './types';
 import { castFor, effortTier, type EffortTier } from './inference';
 import { characterSettings } from './character-settings';
@@ -46,11 +47,7 @@ export interface Slot {
    * the farm), around the buildings and over the bridges between slabs. Working units walk it back and forth.
    */
   route: Pt[];
-}
-
-export interface Pt {
-  x: number;
-  y: number;
+  routeLength: number;
 }
 
 /** A team's fenced block in its district: its manager, the manager's direct reports, nested teams. */
@@ -115,12 +112,6 @@ interface Group { id: string; name: string; slug: string; box: Box; w: number; d
 
 const hash = (s: string) => fnv1a(s) / 4294967296;
 
-function segmentDistance(p: Pt, a: Pt, b: Pt): number {
-  const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
-  const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-}
-
 /** A grid of buildings, roughly square, in the agents' order. */
 function gridBox(agents: Agent[]): Box | null {
   if (!agents.length) return null;
@@ -136,7 +127,7 @@ function gridBox(agents: Agent[]): Box | null {
         const slot: Slot = {
           agent, gx, gy, ux: gx + 1, uy: gy + 3, seed: seed * 100,
           cast: castFor(agent, characterSettings.rules), effort: effortTier(agent.inference),
-          district: into.district, island: into.island, route: [],
+          district: into.district, island: into.island, route: [], routeLength: 0,
         };
         into.district.slots.push(slot);
         into.slots.set(agent.id, slot);
@@ -275,9 +266,13 @@ export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set(
       for (const s of placed) s.route = prev.routes.get(s.agent.id) ?? [];
       island.decor = prev.decor;
     } else {
-      walkways(island);
-      island.decor = scenery(island);
+      walkways(island, placed);
+      island.decor = scenery(island, placed);
       geometry.set(nodeId, { key, routes: new Map(placed.map((s) => [s.agent.id, s.route])), decor: island.decor });
+    }
+    for (const s of placed) {
+      const r = s.route;
+      for (let i = 1; i < r.length; i++) s.routeLength += Math.hypot(r[i].x - r[i - 1].x, r[i].y - r[i - 1].y);
     }
     islands.push(island);
   }
@@ -298,11 +293,14 @@ export function buildWorld(column: boolean, skip: ReadonlySet<string> = new Set(
  * Free ground for scenery (trees, lamps, hay…): tiles on the island's slabs away from every district
  * and the core, a fixed pseudo-random fifth of them, so the same island always looks the same.
  */
-function scenery(island: Island): Decor[] {
+function scenery(island: Island, slots: Slot[]): Decor[] {
   const out: Decor[] = [];
-  // Keep the walkways clear too.
-  const segments = island.districts.flatMap((d) => d.slots.flatMap((s) => s.route.slice(1).map((q, i) => [s.route[i], q] as const)));
-  const nearPath = (p: Pt) => segments.some(([a, b]) => segmentDistance(p, a, b) < 0.8);
+  const nearPath = (p: Pt) => {
+    for (const { route } of slots) {
+      for (let i = 1; i < route.length; i++) if (segmentDistance(p, route[i - 1], route[i]) < 0.8) return true;
+    }
+    return false;
+  };
   const busy = (x: number, y: number) =>
     island.districts.some((d) => x > d.x0 - 0.5 && x < d.x1 + 0.5 && y > d.y0 - 0.5 && y < d.y1 + 0.5)
     || Math.hypot(x - island.core.x, y - island.core.y) < 2.2
@@ -326,7 +324,7 @@ function scenery(island: Island): Decor[] {
  * unit its way there, which is then straightened wherever nothing stands between two of its points. A
  * unit with no way there (none should exist) stays home.
  */
-function walkways(island: Island) {
+function walkways(island: Island, slots: Slot[]) {
   const { x: cx, y: cy } = island.core;
   const frontY = cy + 1.2; // the strip in front of the core, above every district
   const xs = island.slabs.flatMap((r) => [r.x0, r.x1]), ys = island.slabs.flatMap((r) => [r.y0, r.y1]);
@@ -347,7 +345,6 @@ function walkways(island: Island) {
   const shut = (x0: number, y0: number, x1: number, y1: number) => {
     for (let y = y0; y < y1; y += CELL / 2) for (let x = x0; x < x1; x += CELL / 2) { const k = cellAt(x, y); if (k >= 0) open[k] = 0; }
   };
-  const slots = island.districts.flatMap((d) => d.slots);
   for (const s of slots) shut(s.gx - 0.3, s.gy - 0.3, s.gx + 2.3, s.gy + 2.3);
   shut(cx - 0.8, cy - 0.8, cx + 0.8, cy + 0.6);
 

@@ -1,6 +1,6 @@
 import type { Kind } from './format';
 import type { Decor, District, Island, Rect, Slot, TeamBlock } from './world';
-import type { Iso } from './shapes';
+import type { Iso, Pt } from './shapes';
 import * as farm from './farm';
 import * as lab from './lab';
 import * as cubicles from './cubicles';
@@ -11,13 +11,12 @@ import type { EffortTier } from './inference';
 // with the same parts: map.ts owns the camera, layout, labels and effects and asks the active theme's
 // painter for the parts that look different.
 
-export interface Pt { x: number; y: number }
-
 /** What map.ts lends a painter: the context, the clock and its isometric helpers. */
 export interface Paint {
   ctx: CanvasRenderingContext2D;
   t(): number;
-  iso(x: number, y: number, z?: number): Pt;
+  iso: Iso;
+  grad(y0: number, y1: number, a: string, b: string): CanvasGradient;
   poly(pts: Pt[], fill: string | CanvasGradient | CanvasPattern): void;
   box(gx: number, gy: number, w: number, d: number, z: number, h: number, top: string, left: string, right: string, rim?: string): void;
   /** A top-down texture laid on the ground, `tiles` tiles per texture, anchored at (x0, y0); null while it loads. */

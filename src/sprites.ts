@@ -49,7 +49,7 @@ export function preload(names: string[]) {
   for (const n of names) entry(n);
 }
 
-function derive(src: HTMLImageElement, v: Variant): HTMLCanvasElement {
+function derive(name: string, src: HTMLImageElement, effect: Variant | number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = src.naturalWidth;
   c.height = src.naturalHeight;
@@ -58,32 +58,22 @@ function derive(src: HTMLImageElement, v: Variant): HTMLCanvasElement {
   g.drawImage(src, 0, 0);
   const data = g.getImageData(0, 0, c.width, c.height);
   const px = data.data;
-  for (let i = 0; i < px.length; i += 4) {
-    const l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
-    if (v === 'gray') {
-      px[i] = px[i + 1] = px[i + 2] = l * 0.62;
-    } else {
-      px[i] = l * 0.35;
-      px[i + 1] = l * 0.8 + 30;
-      px[i + 2] = l + 60;
-      px[i + 3] *= 0.75;
+  if (typeof effect === 'number') {
+    const to = SHADE_BY_PREFIX[name.slice(0, 2)] ?? SHADE.city;
+    for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) px[i + k] += (to[k] - px[i + k]) * effect;
+  } else {
+    for (let i = 0; i < px.length; i += 4) {
+      const l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+      if (effect === 'gray') {
+        px[i] = px[i + 1] = px[i + 2] = l * 0.62;
+      } else {
+        px[i] = l * 0.35;
+        px[i + 1] = l * 0.8 + 30;
+        px[i + 2] = l + 60;
+        px[i + 3] *= 0.75;
+      }
     }
   }
-  g.putImageData(data, 0, 0);
-  return c;
-}
-
-function darken(name: string, src: HTMLImageElement, amount: number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = src.naturalWidth;
-  c.height = src.naturalHeight;
-  const g = c.getContext('2d');
-  if (!g) return c;
-  g.drawImage(src, 0, 0);
-  const data = g.getImageData(0, 0, c.width, c.height);
-  const px = data.data;
-  const to = SHADE_BY_PREFIX[name.slice(0, 2)] ?? SHADE.city;
-  for (let i = 0; i < px.length; i += 4) for (let k = 0; k < 3; k++) px[i + k] += (to[k] - px[i + k]) * amount;
   g.putImageData(data, 0, 0);
   return c;
 }
@@ -92,10 +82,10 @@ function darken(name: string, src: HTMLImageElement, amount: number): HTMLCanvas
 export function sprite(name: string, variant?: Variant): CanvasImageSource | null {
   const e = entry(name);
   if (!e.ok) return null;
-  if (variant) return (e.variants[variant] ??= derive(e.img, variant));
+  if (variant) return (e.variants[variant] ??= derive(name, e.img, variant));
   if (!shadeStep) return e.img;
   let c = e.shaded.get(shadeStep);
-  if (!c) e.shaded.set(shadeStep, (c = darken(name, e.img, shadeStep * SHADE_STEP)));
+  if (!c) e.shaded.set(shadeStep, (c = derive(name, e.img, shadeStep * SHADE_STEP)));
   return c;
 }
 
