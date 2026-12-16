@@ -1741,15 +1741,14 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   let frameErrors = 0;
   let frameRunning = true;
   function resumeFrame() {
+    if (frameRunning) return;
     frameErrors = 0;
-    if (!frameRunning) { frameRunning = true; requestAnimationFrame(frame); }
+    frameRunning = true;
+    requestAnimationFrame(frame);
   }
   // Browsers stop frames for a hidden tab while events keep arriving: an effect queued then would replay when the tab is next shown.
   const animating = () => performance.now() - last < 1000;
-  function frame(now: number) {
-    try {
-      const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
-      if (now - last < pace) { requestAnimationFrame(frame); return; }
+  function renderFrame(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     T += dt;
@@ -1783,7 +1782,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     boots.step(dt / 1.2);
     embers.step(dt / 0.9, 1, emberLanded);
     // Under a phone tab there is nothing to draw; the light and the effects above still move on.
-    if (covered && PHONE.matches) { requestAnimationFrame(frame); return; }
+    if (covered && PHONE.matches) return;
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const painted = art();
@@ -1845,12 +1844,22 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     for (const i of world.islands) islandOverlay(i);
     queuePlates();
     for (const s of world.slots.values()) unitOverlay(s);
-      for (const s of plateQueue) plateOverlay(s);
-      floatOverlay();
-      frameErrors = 0;
+    for (const s of plateQueue) plateOverlay(s);
+    floatOverlay();
+  }
+
+  function frame(now: number) {
+    try {
+      const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
+      if (now - last >= pace) {
+        renderFrame(now);
+        frameErrors = 0;
+      }
       requestAnimationFrame(frame);
     } catch (err) {
       setShade(0);
+      // A painter can fail inside save()/clip(); resetting only the transform leaves the clip in force.
+      ctx.reset();
       frameErrors += 1;
       if (frameErrors === 1) {
         console.error('map render failed', err);

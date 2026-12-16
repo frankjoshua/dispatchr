@@ -92,6 +92,7 @@ class Usage {
   private resyncTimer = 0;
   private refreshStarted = 0;
   private refreshApplied = 0;
+  private hoursStarted = 0;
   /** A query's `by` → the times it is cut at so that each piece fits rostr's page: found once, then reused. */
   private cuts = new Map<string, number[]>();
   private source: UsageSource | null = null;
@@ -251,6 +252,7 @@ class Usage {
   }
 
   private async loadHours(agentId: string, notify = true) {
+    const started = ++this.hoursStarted;
     const session = this.agents.get(agentId)?.session;
     const thisHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
     const hours = new Array<number>(24).fill(0);
@@ -262,7 +264,7 @@ class Usage {
         if (i >= 0 && i < 24) hours[i] += r.cost;
       }
     }
-    if (this.watched !== agentId) return;
+    if (this.watched !== agentId || started !== this.hoursStarted) return;
     this.hours = hours;
     if (notify) this.changed();
   }
@@ -274,9 +276,11 @@ class Usage {
       this.recent = this.recent.filter((r) => r.at >= cut);
     }
     for (const d of frame.agents) {
+      const agent = store.all.get(d.agent_id);
+      if (!agent) continue;
       let u = this.agents.get(d.agent_id);
       if (!u) {
-        u = blank(store.all.get(d.agent_id)?.session_id ?? null);
+        u = blank(agent.session_id);
         this.agents.set(d.agent_id, u);
       }
       const tokens = tokensOf(d);

@@ -43,6 +43,8 @@ describe('api.stream', () => {
   it('assembles split chunks and survives malformed SSE data without dropping the stream', async () => {
     const body = streamOf([
       ': heartbeat\n\ndata: not-json\n\n',
+      'data: {"seq":999}\n\nevent: usage\ndata: {"node_id":"n1","agents":[null]}\n\n',
+      'event: usage\ndata: {"node_id":"n1","agents":[{"agent_id":"a","space_id":"s","cost":1}]}\n\n',
       'data: {"seq":1,"at":"2026-12-15T00:00:00Z","type":"launched",',
       '"space_id":null,"node_id":null,"agent_id":null,"actor_id":null,"data":{}}\n\n',
       'event: usage\ndata: {"node_id":"n1","agents":[]}\n\n',

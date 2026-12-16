@@ -77,21 +77,21 @@ export function effortTier(inference: Agent['inference']): EffortTier {
 }
 
 // Version-proof model-family matchers (matched against the final slash component, case-insensitively).
-// Provider-qualified ids keep their raw spelling in the card. Suffix delimiters (`:free`, `@20241022`, `[1m]`) end a token.
-const END = '(?:$|[-_.:@\\[])';
-const WORD = (w: string) => new RegExp(`(?:^|[-_.])${w}${END}`);
+// Variants, dates and context windows are not model names. Viewer rules still see the full spelling.
+const withoutSuffix = (id: string) => id.replace(/[:@\[].*$/, '');
+const WORD = (w: string) => new RegExp(`(?:^|[-_.])${w}(?:$|[-_.])`);
 const ASTRA = WORD('astra');
 const FABLE = WORD('fable');
-const OPUS = new RegExp(`^claude-(?:opus${END}|\\d+(?:[.-]\\d+)*-opus${END})`);
-const SONNET = new RegExp(`^claude-(?:sonnet${END}|\\d+(?:[.-]\\d+)*-sonnet${END})`);
+const OPUS = /^claude-(?:\d+(?:[.-]\d+)*-)?opus(?:$|[-_.])/;
+const SONNET = /^claude-(?:\d+(?:[.-]\d+)*-)?sonnet(?:$|[-_.])/;
 const SOL = WORD('sol');
-const COMPACT = /(?:^|[-_.])(?:terra|haiku|flash|mini|nano|lite|tiny|fast|spark)(?:$|[-_.:@\[])/;
-const NEON = /(?:^|[-_.])neon(?:$|[-_.:@\[])|^gemini(?:$|[-_.:@\[])/;
-const GPT = /^(?:gpt|codex|o[134])(?:$|[-_.:@\[])/;
+const COMPACT = /(?:^|[-_.])(?:terra|haiku|flash|mini|nano|lite|tiny|fast|spark)(?:$|[-_.])/;
+const NEON = /(?:^|[-_.])neon(?:$|[-_.])|^gemini(?:$|[-_.])/;
+const GPT = /^(?:gpt|codex|o[134])(?:$|[-_.])/;
 
 // Capability-tier hints for brand-new models that don't match a preset above.
-const FLAGSHIP_HINT = /(?:^|[-_.])(?:ultra|frontier|flagship|heavy|max|pro|reasoning|think|r[123])(?:$|[-_.:@\[])/;
-const COMPACT_HINT = /(?:^|[-_.])(?:small|micro|instant|air|speed|turbo|[1-9]b)(?:$|[-_.:@\[])/;
+const FLAGSHIP_HINT = /(?:^|[-_.])(?:ultra|frontier|flagship|heavy|max|pro|reasoning|think|r[123])(?:$|[-_.])/;
+const COMPACT_HINT = /(?:^|[-_.])(?:small|micro|instant|air|speed|turbo|[1-9]b)(?:$|[-_.])/;
 const FLAGSHIP_CAST: readonly CharacterId[] = ['astra', 'fable'];
 
 export const MODEL_PRESETS = [
@@ -110,10 +110,10 @@ export const MODEL_PRESETS = [
  * (`gpt-7.0-nova` → `gpt-7.1-nova`) keep the same automatic character.
  */
 export function modelFamily(id: string): string {
-  const base = id.trim().toLowerCase().replace(/[:@\[].*$/, '');
+  const base = withoutSuffix(id.trim().toLowerCase());
   const tokens = base.split(/[-_./]+/).filter(Boolean);
   const named = tokens.filter((t) => !/^(?:v?\d+(?:\.\d+)*|\d{6,8}|latest|preview|exp|beta|alpha)$/.test(t));
-  return named.join('-') || id.trim().toLowerCase();
+  return named.join('-') || base;
 }
 
 function fnv1a(s: string): number {
@@ -141,9 +141,11 @@ export function castFor(agent: Pick<Agent, 'kind' | 'inference'>, rules: readonl
   for (const entry of compileRules(rules)) {
     if (entry.model.test(entry.fullId ? fullId : id)) return entry.character === 'runtime' ? agent.kind : entry.character;
   }
+  const base = withoutSuffix(id);
+  if (!base) return agent.kind;
   for (const entry of MODEL_PRESETS) for (const pattern of entry.patterns) {
-    if (pattern.test(id)) return entry.kind;
+    if (pattern.test(base)) return entry.kind;
   }
-  return autoCast(id);
+  return autoCast(base);
 }
 

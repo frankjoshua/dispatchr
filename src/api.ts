@@ -58,6 +58,15 @@ export const api = {
 
 const SILENT_MS = 60_000; // rostr pings every 25 s
 
+function usageDelta(value: unknown): boolean {
+  return isObj(value) && typeof value.agent_id === 'string' && typeof value.space_id === 'string'
+    && Number.isSafeInteger(value.input) && Number.isSafeInteger(value.output)
+    && Number.isSafeInteger(value.cache_read) && Number.isSafeInteger(value.cache_write)
+    && Number.isSafeInteger(value.reasoning) && Number.isFinite(value.cost);
+}
+
+const nullableId = (value: unknown) => value === null || typeof value === 'string';
+
 /** Parses one complete SSE block (lines before the blank-line terminator) into a stream item, or null to skip. */
 export function parseSseBlock(block: string): StreamItem | null {
   const lines = block.split(/\r?\n/);
@@ -70,11 +79,14 @@ export function parseSseBlock(block: string): StreamItem | null {
   if (!isObj(frame)) return null;
   // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
   if (field('event').at(-1) === 'usage') {
-    if (Array.isArray(frame.agents)) return { kind: 'usage', frame: frame as unknown as UsageFrame }; // shape per the contract's UsageFrame
-    return null;
+    if (typeof frame.node_id !== 'string' || !Array.isArray(frame.agents) || !frame.agents.every(usageDelta)) return null;
+    return { kind: 'usage', frame: frame as unknown as UsageFrame };
   }
-  if (typeof frame.seq === 'number') return { kind: 'event', event: frame as unknown as RostrEvent }; // shape per the contract's Event
-  return null;
+  // An incomplete event must not advance the resume cursor past valid events that follow it.
+  if (!Number.isSafeInteger(frame.seq) || typeof frame.type !== 'string' || !frame.type
+    || typeof frame.at !== 'string' || !Number.isFinite(Date.parse(frame.at)) || !isObj(frame.data)
+    || !nullableId(frame.agent_id) || !nullableId(frame.node_id) || !nullableId(frame.space_id) || !nullableId(frame.actor_id)) return null;
+  return { kind: 'event', event: frame as unknown as RostrEvent };
 }
 
 // GET /v1/stream over fetch, since EventSource cannot send headers (the dev proxy adds them today, a

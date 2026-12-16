@@ -305,6 +305,57 @@ describe('overlapping refetches', () => {
     expect(await second('working')).toBe('working');
   });
 
+  it('keeps live status, model and retirement when a pre-event snapshot returns late', async () => {
+    const { store } = await import('./store');
+    const agents = [agent('one'), agent('gone'), agent('other')];
+    const rostr = fakeRostr(agents);
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    rostr.source.agents = () => delayed.promise;
+    const pending = store.refresh();
+    await rostr.send(event(1, 'one', 'status_changed', { old: 'working', new: 'blocked' }));
+    const model = observation('gemini-4-neon', 'high', null);
+    await rostr.send(event(2, 'one', 'inference_changed', { instance_id: 'thread', new: model }));
+    await rostr.send(event(3, 'gone', 'agent_retired'));
+    delayed.resolve([agents[0], { ...agents[1], last_active_at: AT }, { ...agents[2], status: 'done' }]);
+    await pending;
+    expect(store.agents.get('one')).toMatchObject({ status: 'blocked', inference: model });
+    expect(store.agents.has('gone')).toBe(false);
+    expect(store.lastActive.has('gone')).toBe(false);
+    expect(store.agents.get('other')?.status).toBe('done');
+  });
+
+  it('keeps a restored thread and its new binding after a retirement in the same refresh', async () => {
+    const { store } = await import('./store');
+    const rostr = fakeRostr([agent('one')]);
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    rostr.source.agents = () => delayed.promise;
+    const pending = store.refresh();
+    await rostr.send(event(1, 'one', 'agent_retired'));
+    await rostr.send(event(2, 'one', 'agent_restored', { instance_id: 'thread' }));
+    delayed.resolve(withStatus('done'));
+    await pending;
+    expect(store.agents.get('one')?.status).toBe('done');
+    expect(store.instances.get('one')).toBe('thread');
+  });
+
+  it('does not turn a recovered connection into an error when an older poll fails late', async () => {
+    const { store } = await import('./store');
+    const rostr = fakeRostr(withStatus('idle'));
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    const agents = rostr.source.agents;
+    rostr.source.agents = () => delayed.promise;
+    await vi.advanceTimersByTimeAsync(1000);
+    rostr.source.agents = agents;
+    await store.refresh();
+    delayed.reject(new Error('stale failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.conn).toBe('live');
+    expect(store.error).toBeNull();
+  });
+
   it('refetches once the history is read, for what changed while it was paged', async () => {
     const { store } = await import('./store');
     const rostr = fakeRostr(withStatus('idle'));
@@ -474,6 +525,13 @@ describe('stream reconnection and transient refresh recovery', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.conn).toBe('reconnecting');
     const beforeDown = refreshes;
+
+    const agentsWhileDown = source.agents;
+    source.agents = async () => { throw new Error('poll during outage'); };
+    await store.refresh();
+    expect(store.conn).toBe('reconnecting');
+    expect(store.error).toBe('socket reset');
+    source.agents = agentsWhileDown;
 
     // First retry (1s backoff) fails without firing a failing snapshot refresh.
     await vi.advanceTimersByTimeAsync(1000);

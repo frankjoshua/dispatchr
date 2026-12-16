@@ -34,6 +34,7 @@ const ALIASES: Record<string, string> = {
   'openai-codex': 'openai',
   codex: 'openai',
   google: 'google',
+  antigravity: 'google',
   'google-ai': 'google',
   'google-ai-ultra': 'google',
   'google-ai-studio': 'google',
@@ -63,10 +64,12 @@ function canonical(raw: string): string | null {
   if (!clean) return null;
   if (Object.hasOwn(ALIASES, clean)) return ALIASES[clean];
   // T3 reports the provider instance, which can include a profile suffix.
-  if (/^(?:google-)?vertex(?:$|[_-])/.test(clean)) return 'vertex';
-  if (/^(?:google|antigravity)(?:$|[_-])/.test(clean)) return 'google';
-  if (/^(?:openai|codex)(?:$|[_-])/.test(clean)) return 'openai';
-  if (/^(?:anthropic|claudeagent|claude-code)(?:$|[_-])/.test(clean)) return 'anthropic';
+  // Match the longest alias first: google-vertex-us is Vertex, not Google.
+  for (let i = clean.length - 1; i > 0; i--) {
+    if (clean[i] !== '-' && clean[i] !== '_') continue;
+    const prefix = clean.slice(0, i);
+    if (Object.hasOwn(ALIASES, prefix)) return ALIASES[prefix];
+  }
   return null;
 }
 
@@ -87,8 +90,8 @@ function fromQualifiedSegment(full: string): string | null {
   if (slash <= 0) return null;
   const segs = full.slice(0, slash).split('/');
   for (let i = segs.length - 1; i >= 0; i--) {
-    const hit = canonical(segs[i]);
-    if (hit) return hit;
+    // A model namespace can be an organization (e.g. openai-community), not a T3 profile.
+    if (Object.hasOwn(ALIASES, segs[i])) return ALIASES[segs[i]];
   }
   return null;
 }

@@ -36,6 +36,9 @@ describe('serviceOf', () => {
     ['gemini-4-neon', 'google_work', 'google'],
     ['gemini-4-neon', 'google-vertex-us', 'vertex'],
     ['claude-opus-5-5', 'vertex_prod', 'vertex'],
+    ['anthropic/claude-opus-5-5', 'openrouter_team', 'openrouter'],
+    ['anthropic/claude-opus-5-5', 'amazon-bedrock-work', 'bedrock'],
+    ['gpt-5', 'ollama_lab', 'ollama'],
   ])('normalizes named provider instances (%s via %s → %s)', (id, provider, want) => {
     expect(serviceOf(model(id, provider))?.id).toBe(want);
   });
@@ -43,6 +46,8 @@ describe('serviceOf', () => {
   it('keeps unrelated providers separate from known services even when they serve familiar models', () => {
     expect(serviceOf(model('gemini-4-neon', 'antigravitylab'))?.id).toBe('antigravitylab');
     expect(serviceOf(model('org/gemini-4-neon', 'antigravitylab'))?.id).toBe('antigravitylab');
+    expect(serviceOf(model('openai-community/gpt2', 'custom-gateway'))?.id).toBe('custom-gateway');
+    expect(serviceOf(model('google-research/model', 'custom-gateway'))?.id).toBe('custom-gateway');
     expect(serviceOf(model('gpt-6.3-astra', 'codexlab'))?.id).toBe('codexlab');
     expect(serviceOf(model('claude-opus-5-5', 'claudeagentlab'))?.id).toBe('claudeagentlab');
     expect(serviceOf(model('google/gemini-4-neon', 'openrouter'))?.id).toBe('openrouter');

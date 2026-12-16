@@ -62,6 +62,7 @@ describe('model cast presets and future-proof mapping', () => {
     ['gpt-5-mini', 'terra'], ['o4-mini', 'terra'], ['codex-mini-latest', 'terra'],
     ['gpt-5.6', 'codex'], ['openai/gpt-5.2-codex', 'codex'], ['gpt-4o', 'codex'], ['o3', 'codex'],
     ['gpt-6.3-astra:high', 'astra'], ['claude-fable:thinking', 'fable'],
+    ['gemini-4-neon:low-latency-fast', 'neon'], ['gpt-5:variant-mini', 'codex'],
     ['claude-3-5-sonnet@20241022', 'pi'], ['claude-3-opus@20240229', 'claude'],
     ['claude-sonnet[1m]', 'pi'], ['gemini-3-flash:free', 'terra'], ['gpt-5-mini:free', 'terra'],
     [' ANTHROPIC/CLAUDE-OPUS-5-5 ', 'claude'],
@@ -110,6 +111,11 @@ describe('viewer character assignments', () => {
     expect(castFor(agent, rules)).toBe('fable');
     expect(castFor(agent, [...rules].reverse())).toBe('pi');
     expect(castFor(agent, [])).toBe('omp');
+  });
+
+  it('retains model variants for explicit character overrides', () => {
+    const rules: CharacterRule[] = [{ pattern: 'gpt-5:variant-mini', character: 'pi' }];
+    expect(castFor({ kind: 'omp', inference: observed('openai/gpt-5:variant-mini') }, rules)).toBe('pi');
   });
 
   it('matches provider-qualified patterns against the whole identifier only', () => {

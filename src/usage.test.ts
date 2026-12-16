@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { store } from './store';
 import { helpersOf, newestSessions, usage } from './usage';
 import type { Agent, UsageRow } from './types';
@@ -134,33 +134,31 @@ describe('current session', () => {
     }
   });
 
-  it('drops an older overlapping refresh response that finishes after a newer one', async () => {
-    const one: Agent = {
-      id: 'one', name: 'one', space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
-      kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: null,
-      session_id: 's1', resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
-      principal_id: 'principal-one', created_at: '2026-10-19T12:00:00Z', retired_at: null, status: 'idle',
-      node_state: 'online', channels: [], links: {}, reports_to: null,
-    };
-    store.all = new Map([[one.id, one]]);
+  it.each(['agent,session,role,name,model', 'session,hour'])('ignores a late %s reply after a newer refresh', async (by) => {
+    await shown('s1', [spent('s1', 1, 1)]);
+    // Reload both singletons together so this delayed source never replaces the suite's source.
+    vi.resetModules();
+    const { usage: isolated } = await import('./usage');
+    const { store: roster } = await import('./store');
+    roster.all = store.all;
     const slow = Promise.withResolvers<UsageRow[]>();
-    let batch = 0;
-    usage.start({
+    const pending = Promise.withResolvers<void>();
+    let cost = 1;
+    isolated.start({
       usage: async (q) => {
-        const myBatch = batch;
-        const sourceRows = myBatch === 1 ? await slow.promise : [spent('s1', 1, 9)];
-        const data = sourceRows.filter((r) => (!q.from || !r.hour || r.hour >= q.from) && (!q.to || !r.hour || r.hour < q.to));
-        return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: data };
+        const late = cost === 1 && q.by === by;
+        if (late) pending.resolve();
+        return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: late ? await slow.promise : [spent('s1', 1, cost)] };
       },
     });
-    batch = 1;
-    const first = usage.refresh();
-    batch = 2;
-    const second = usage.refresh();
-    await second;
-    expect(usage.agents.get('one')?.cost).toBe(9);
+    isolated.watch('one');
+    const first = isolated.refresh();
+    await pending.promise;
+    cost = 9;
+    await isolated.refresh();
     slow.resolve([spent('s1', 1, 1)]);
     await first;
-    expect(usage.agents.get('one')?.cost).toBe(9);
+    expect(isolated.agents.get('one')?.cost).toBe(9);
+    expect(isolated.hours.at(-2)).toBe(9);
   });
 });

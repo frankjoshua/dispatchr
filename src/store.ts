@@ -176,9 +176,14 @@ class Store {
 
   async refresh() {
     const started = ++this.refreshStarted;
-    const [nodes, agents, spaces] = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]);
+    const since = this.lastSeq;
+    const snapshot = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]).catch((err) => {
+      if (started < this.refreshApplied || this.conn === 'reconnecting') return null;
+      throw err;
+    });
     // Refetches overlap (debounce, poll, reconnect): a response older than the one applied is dropped.
-    if (started < this.refreshApplied) return;
+    if (!snapshot || started < this.refreshApplied) return;
+    const [nodes, agents, spaces] = snapshot;
     this.refreshApplied = started;
     const previous = this.all;
     this.allNodes = new Map(nodes.map((n) => [n.id, n]));
@@ -192,6 +197,22 @@ class Store {
       return [a.id, a];
     }));
 
+    // Keep live patches delivered while this snapshot was in flight. The events already scheduled
+    // a fresh snapshot; unrelated agents can still update during a busy stream.
+    if (this.lastSeq > since) {
+      const reconciled = new Set<string>();
+      for (let i = this.events.length - 1; i >= 0 && this.events[i].seq > since; i--) {
+        const { agent_id: id, type } = this.events[i];
+        if (!id || reconciled.has(id)) continue;
+        reconciled.add(id);
+        const patched = previous.get(id);
+        if (patched && this.all.has(id)) this.all.set(id, patched);
+        else if (type === 'agent_retired') {
+          this.all.delete(id);
+          this.forget(id);
+        }
+      }
+    }
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
     for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));
