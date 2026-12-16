@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { store } from './store';
 import { helpersOf, newestSessions, usage } from './usage';
 import type { Agent, UsageRow } from './types';
@@ -132,5 +132,33 @@ describe('current session', () => {
     } finally {
       page = Infinity;
     }
+  });
+
+  it.each(['agent,session,role,name,model', 'session,hour'])('ignores a late %s reply after a newer refresh', async (by) => {
+    await shown('s1', [spent('s1', 1, 1)]);
+    // Reload both singletons together so this delayed source never replaces the suite's source.
+    vi.resetModules();
+    const { usage: isolated } = await import('./usage');
+    const { store: roster } = await import('./store');
+    roster.all = store.all;
+    const slow = Promise.withResolvers<UsageRow[]>();
+    const pending = Promise.withResolvers<void>();
+    let cost = 1;
+    isolated.start({
+      usage: async (q) => {
+        const late = cost === 1 && q.by === by;
+        if (late) pending.resolve();
+        return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: late ? await slow.promise : [spent('s1', 1, cost)] };
+      },
+    });
+    isolated.watch('one');
+    const first = isolated.refresh();
+    await pending.promise;
+    cost = 9;
+    await isolated.refresh();
+    slow.resolve([spent('s1', 1, 1)]);
+    await first;
+    expect(isolated.agents.get('one')?.cost).toBe(9);
+    expect(isolated.hours.at(-2)).toBe(9);
   });
 });

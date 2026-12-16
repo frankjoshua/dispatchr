@@ -305,6 +305,57 @@ describe('overlapping refetches', () => {
     expect(await second('working')).toBe('working');
   });
 
+  it('keeps live status, model and retirement when a pre-event snapshot returns late', async () => {
+    const { store } = await import('./store');
+    const agents = [agent('one'), agent('gone'), agent('other')];
+    const rostr = fakeRostr(agents);
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    rostr.source.agents = () => delayed.promise;
+    const pending = store.refresh();
+    await rostr.send(event(1, 'one', 'status_changed', { old: 'working', new: 'blocked' }));
+    const model = observation('gemini-4-neon', 'high', null);
+    await rostr.send(event(2, 'one', 'inference_changed', { instance_id: 'thread', new: model }));
+    await rostr.send(event(3, 'gone', 'agent_retired'));
+    delayed.resolve([agents[0], { ...agents[1], last_active_at: AT }, { ...agents[2], status: 'done' }]);
+    await pending;
+    expect(store.agents.get('one')).toMatchObject({ status: 'blocked', inference: model });
+    expect(store.agents.has('gone')).toBe(false);
+    expect(store.lastActive.has('gone')).toBe(false);
+    expect(store.agents.get('other')?.status).toBe('done');
+  });
+
+  it('keeps a restored thread and its new binding after a retirement in the same refresh', async () => {
+    const { store } = await import('./store');
+    const rostr = fakeRostr([agent('one')]);
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    rostr.source.agents = () => delayed.promise;
+    const pending = store.refresh();
+    await rostr.send(event(1, 'one', 'agent_retired'));
+    await rostr.send(event(2, 'one', 'agent_restored', { instance_id: 'thread' }));
+    delayed.resolve(withStatus('done'));
+    await pending;
+    expect(store.agents.get('one')?.status).toBe('done');
+    expect(store.instances.get('one')).toBe('thread');
+  });
+
+  it('does not turn a recovered connection into an error when an older poll fails late', async () => {
+    const { store } = await import('./store');
+    const rostr = fakeRostr(withStatus('idle'));
+    await store.start(rostr.source);
+    const delayed = Promise.withResolvers<Agent[]>();
+    const agents = rostr.source.agents;
+    rostr.source.agents = () => delayed.promise;
+    await vi.advanceTimersByTimeAsync(1000);
+    rostr.source.agents = agents;
+    await store.refresh();
+    delayed.reject(new Error('stale failure'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.conn).toBe('live');
+    expect(store.error).toBeNull();
+  });
+
   it('refetches once the history is read, for what changed while it was paged', async () => {
     const { store } = await import('./store');
     const rostr = fakeRostr(withStatus('idle'));
@@ -386,6 +437,116 @@ describe('agents that are gone', () => {
     const rostr = fakeRostr([{ ...agent('fresh'), status: 'done', last_active_at: seen }]);
     await store.start(rostr.source);
     expect(store.lastActive.get('fresh')).toBe(Date.parse(seen));
+  });
+
+  it('ignores live usage frames for retired or unknown agents so lastActive never leaks', async () => {
+    const { store } = await import('./store');
+    const sendFrame = Promise.withResolvers<StreamItem>();
+    const source: RostrSource = {
+      ...fakeRostr([agent('live')]).source,
+      async *stream(_since, onOpen): AsyncIterable<StreamItem> {
+        onOpen();
+        yield await sendFrame.promise;
+        await new Promise(() => {});
+      },
+    };
+    await store.start(source);
+    sendFrame.resolve({
+      kind: 'usage',
+      frame: {
+        node_id: 'work-node',
+        agents: [
+          { agent_id: 'live', space_id: 'work-space', input: 10, output: 5, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0.01 },
+          { agent_id: 'gone', space_id: 'work-space', input: 10, output: 5, cache_read: 0, cache_write: 0, reasoning: 0, cost: 0.01 },
+        ],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.lastActive.has('live')).toBe(true);
+    expect(store.lastActive.has('gone')).toBe(false);
+  });
+});
+
+describe('stream reconnection and transient refresh recovery', () => {
+  it('returns to live after a transient poll refresh failure once a later refresh succeeds', async () => {
+    const { store } = await import('./store');
+    let failAgents = false;
+    const rostr = fakeRostr([agent('one')]);
+    await store.start({
+      ...rostr.source,
+      agents: async () => {
+        if (failAgents) throw new Error('gateway timeout');
+        return rostr.source.agents();
+      },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.conn).toBe('live');
+
+    failAgents = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(store.conn).toBe('error');
+    expect(store.error).toBe('gateway timeout');
+
+    failAgents = false;
+    await store.refresh();
+    expect(store.conn).toBe('live');
+    expect(store.error).toBeNull();
+  });
+
+  it('reconnects with backoff, stays reconnecting while down, and refetches snapshot once reconnected', async () => {
+    const { store } = await import('./store');
+    let attempts = 0;
+    let refreshes = 0;
+    let agents = [agent('one')];
+    const dropFirst = Promise.withResolvers<void>();
+    const source: RostrSource = {
+      nodes: async () => [],
+      agents: async () => { refreshes += 1; return structuredClone(agents); },
+      spaces: async () => [{ id: 'work-space', name: 'Work', slug: 'work' }],
+      events: async () => ({ events: [], next: 0 }),
+      async *stream(_since, onOpen): AsyncIterable<StreamItem> {
+        attempts += 1;
+        if (attempts === 1) {
+          onOpen();
+          await dropFirst.promise;
+          throw new Error('socket reset');
+        }
+        if (attempts === 2) throw new Error('still down');
+        onOpen();
+        await new Promise(() => {});
+      },
+    };
+    await store.start(source);
+    // Let the post-history debounced refresh settle first.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.conn).toBe('live');
+
+    dropFirst.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.conn).toBe('reconnecting');
+    const beforeDown = refreshes;
+
+    const agentsWhileDown = source.agents;
+    source.agents = async () => { throw new Error('poll during outage'); };
+    await store.refresh();
+    expect(store.conn).toBe('reconnecting');
+    expect(store.error).toBe('socket reset');
+    source.agents = agentsWhileDown;
+
+    // First retry (1s backoff) fails without firing a failing snapshot refresh.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(attempts).toBe(2);
+    expect(store.conn).toBe('reconnecting');
+    expect(refreshes).toBe(beforeDown);
+
+    // Second retry (2s backoff) reconnects and refetches the updated snapshot.
+    agents = [agent('one'), agent('two')];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(attempts).toBe(3);
+    expect(store.conn).toBe('live');
+    expect(store.error).toBeNull();
+    expect(refreshes).toBe(beforeDown + 1);
+    expect(store.all.has('two')).toBe(true);
   });
 });
 

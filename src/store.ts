@@ -99,6 +99,7 @@ class Store {
   private changeQueued = false;
   private refreshStarted = 0;
   private refreshApplied = 0;
+  private streamLive = false;
 
   onChange(fn: ChangeListener) { this.changeListeners.add(fn); }
   onEvent(fn: EventListener) { this.eventListeners.add(fn); }
@@ -175,9 +176,14 @@ class Store {
 
   async refresh() {
     const started = ++this.refreshStarted;
-    const [nodes, agents, spaces] = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]);
+    const since = this.lastSeq;
+    const snapshot = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]).catch((err) => {
+      if (started < this.refreshApplied || this.conn === 'reconnecting') return null;
+      throw err;
+    });
     // Refetches overlap (debounce, poll, reconnect): a response older than the one applied is dropped.
-    if (started < this.refreshApplied) return;
+    if (!snapshot || started < this.refreshApplied) return;
+    const [nodes, agents, spaces] = snapshot;
     this.refreshApplied = started;
     const previous = this.all;
     this.allNodes = new Map(nodes.map((n) => [n.id, n]));
@@ -191,9 +197,29 @@ class Store {
       return [a.id, a];
     }));
 
+    // Keep live patches delivered while this snapshot was in flight. The events already scheduled
+    // a fresh snapshot; unrelated agents can still update during a busy stream.
+    if (this.lastSeq > since) {
+      const reconciled = new Set<string>();
+      for (let i = this.events.length - 1; i >= 0 && this.events[i].seq > since; i--) {
+        const { agent_id: id, type } = this.events[i];
+        if (!id || reconciled.has(id)) continue;
+        reconciled.add(id);
+        const patched = previous.get(id);
+        if (patched && this.all.has(id)) this.all.set(id, patched);
+        else if (type === 'agent_retired') {
+          this.all.delete(id);
+          this.forget(id);
+        }
+      }
+    }
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
     for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));
+    if (this.streamLive && this.conn === 'error') {
+      this.conn = 'live';
+      this.error = null;
+    }
     this.changed();
   }
 
@@ -225,12 +251,16 @@ class Store {
 
   private async follow() {
     let backoff = 1000;
+    let reconnected = false;
     for (;;) {
       const opened = () => {
+        this.streamLive = true;
         this.conn = 'live';
         this.error = null;
         backoff = 1000;
         this.changed();
+        // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched once connected.
+        if (reconnected) this.refresh().catch((err) => this.fail(err));
         for (const fn of this.openListeners) fn();
       };
       try {
@@ -238,19 +268,19 @@ class Store {
           if (item.kind === 'event') this.receive(item.event);
           else {
             const now = Date.now();
-            for (const a of item.frame.agents) this.noteActive(a.agent_id, now);
+            for (const a of item.frame.agents) if (this.all.has(a.agent_id)) this.noteActive(a.agent_id, now);
             for (const fn of this.usageListeners) fn(item.frame);
           }
         }
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
       }
+      this.streamLive = false;
+      reconnected = true;
       this.conn = 'reconnecting';
       this.changed();
       await delay(backoff);
       backoff = Math.min(backoff * 2, 15_000);
-      // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched.
-      this.refresh().catch((err) => this.fail(err));
     }
   }
 

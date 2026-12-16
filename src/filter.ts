@@ -14,11 +14,11 @@ function load() {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const o = typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {};
-    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : []);
+    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && s.trim() !== '') : []);
     filter.spaces = new Set(strings(o.spaces));
     filter.tags = new Set(strings(o.tags));
     // A previously unknown provider may now belong to a named service.
-    filter.services = new Set(strings(o.services).map((id) => serviceById(id).id));
+    filter.services = new Set(strings(o.services).map((id) => serviceById(id).id).filter(Boolean));
   } catch { /* nothing remembered */ }
 }
 load();

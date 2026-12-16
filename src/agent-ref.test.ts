@@ -18,6 +18,13 @@ describe('how a link names an agent', () => {
     expect(agentByRef(refOf(second, all), all)).toBe(second);
   });
 
+  it('round-trips a thread title that is another agent’s id', () => {
+    const thread = { id: 'thread', name: reviewer.id };
+    const agents = [reviewer, thread];
+    expect(agentByRef(refOf(thread, agents), agents)).toBe(thread);
+    expect(agentByRef(reviewer.id, agents)).toBe(reviewer);
+  });
+
   it('opens nothing for a name several agents share, or one nobody has', () => {
     expect(agentByRef('New thread', all)).toBeUndefined();
     expect(agentByRef('gone', all)).toBeUndefined();

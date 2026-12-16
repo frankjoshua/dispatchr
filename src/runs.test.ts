@@ -46,6 +46,15 @@ describe('nextRun', () => {
     nextRun(run, 'blocked', 5 * MIN);
     expect(run).toEqual({ worked: 0, since: 0 });
   });
+
+  it('ignores non-finite timestamps and never banks negative time on clock skew', () => {
+    const started = after(['working', 10 * MIN])!;
+    expect(nextRun(started, 'blocked', Number.NaN)).toBe(started);
+    expect(nextRun(started, 'done', Number.NaN)).toBe(started);
+    const skewed = nextRun(started, 'blocked', 5 * MIN)!;
+    expect(skewed).toEqual({ worked: 0, since: null });
+    expect(runTime(skewed, 20 * MIN)).toBe(0);
+  });
 });
 
 describe('runTime', () => {

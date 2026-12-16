@@ -24,6 +24,7 @@ class Presence {
 
   /** Who is packed away now; `keep`: an agent being looked at stays. Only once the log is read. */
   repack(keep: string | null) {
+    for (const id of this.revealed) if (!store.all.has(id)) this.revealed.delete(id);
     const out = new Set<string>();
     if (settings.packQuiet && store.historyRead) {
       const now = Date.now();

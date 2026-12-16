@@ -8,7 +8,9 @@ type Named = Pick<Agent, 'id' | 'name'>;
 
 /** What a link to `agent` says, among `all` the live agents. */
 export function refOf(agent: Named, all: Iterable<Named>): string {
-  for (const other of all) if (other.name === agent.name && other.id !== agent.id) return agent.id;
+  for (const other of all) {
+    if (other.id !== agent.id && (other.name === agent.name || other.id === agent.name)) return agent.id;
+  }
   return agent.name;
 }
 

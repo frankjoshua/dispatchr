@@ -90,6 +90,9 @@ class Usage {
   private changeListeners = new Set<() => void>();
   private frameListeners = new Set<(agentId: string, cost: number, tokens: number) => void>();
   private resyncTimer = 0;
+  private refreshStarted = 0;
+  private refreshApplied = 0;
+  private hoursStarted = 0;
   /** A query's `by` → the times it is cut at so that each piece fits rostr's page: found once, then reused. */
   private cuts = new Map<string, number[]>();
   private source: UsageSource | null = null;
@@ -140,6 +143,7 @@ class Usage {
   async refresh() {
     clearTimeout(this.resyncTimer);
     this.resyncTimer = 0;
+    const started = ++this.refreshStarted;
     try {
       const now = Date.now();
       const [recent, totals, crew] = await Promise.all([
@@ -147,7 +151,9 @@ class Usage {
         this.rows({ from: EPOCH, by: 'agent,session,role,name,model' }),
         this.rows({ from: new Date(Math.floor(now / HOUR_MS) * HOUR_MS - HOUR_MS).toISOString(), by: 'agent,role,name' }),
       ]);
+      if (started < this.refreshApplied) return;
       if (!recent || !totals) {
+        this.refreshApplied = started;
         this.state = 'unavailable'; // a rostr without usage: recency rests on status changes alone
         this.changed();
         return;
@@ -202,6 +208,8 @@ class Usage {
         addTo(ms, r.cost, tokens, r.cost_complete);
         u.models.set(model, ms);
       }
+      if (started < this.refreshApplied) return;
+      this.refreshApplied = started;
       this.agents = next;
       this.helpers = helpersOf(crew ?? []);
       this.state = 'ready';
@@ -244,6 +252,7 @@ class Usage {
   }
 
   private async loadHours(agentId: string, notify = true) {
+    const started = ++this.hoursStarted;
     const session = this.agents.get(agentId)?.session;
     const thisHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
     const hours = new Array<number>(24).fill(0);
@@ -255,17 +264,23 @@ class Usage {
         if (i >= 0 && i < 24) hours[i] += r.cost;
       }
     }
-    if (this.watched !== agentId) return;
+    if (this.watched !== agentId || started !== this.hoursStarted) return;
     this.hours = hours;
     if (notify) this.changed();
   }
 
   private apply(frame: UsageFrame) {
     const at = Date.now();
+    const cut = at - RATE_MS;
+    if (this.recent.length && this.recent[0].at < cut) {
+      this.recent = this.recent.filter((r) => r.at >= cut);
+    }
     for (const d of frame.agents) {
+      const agent = store.all.get(d.agent_id);
+      if (!agent) continue;
       let u = this.agents.get(d.agent_id);
       if (!u) {
-        u = blank(store.all.get(d.agent_id)?.session_id ?? null);
+        u = blank(agent.session_id);
         this.agents.set(d.agent_id, u);
       }
       const tokens = tokensOf(d);
