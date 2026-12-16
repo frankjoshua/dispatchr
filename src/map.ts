@@ -1738,11 +1738,18 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   }
 
   let last = performance.now();
+  let frameErrors = 0;
+  let frameRunning = true;
+  function resumeFrame() {
+    frameErrors = 0;
+    if (!frameRunning) { frameRunning = true; requestAnimationFrame(frame); }
+  }
   // Browsers stop frames for a hidden tab while events keep arriving: an effect queued then would replay when the tab is next shown.
   const animating = () => performance.now() - last < 1000;
   function frame(now: number) {
-    const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
-    if (now - last < pace) { requestAnimationFrame(frame); return; }
+    try {
+      const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
+      if (now - last < pace) { requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     T += dt;
@@ -1838,9 +1845,20 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     for (const i of world.islands) islandOverlay(i);
     queuePlates();
     for (const s of world.slots.values()) unitOverlay(s);
-    for (const s of plateQueue) plateOverlay(s);
-    floatOverlay();
-    requestAnimationFrame(frame);
+      for (const s of plateQueue) plateOverlay(s);
+      floatOverlay();
+      frameErrors = 0;
+      requestAnimationFrame(frame);
+    } catch (err) {
+      setShade(0);
+      frameErrors += 1;
+      if (frameErrors === 1) {
+        console.error('map render failed', err);
+        showBanner('MAP ERROR', 'Panels remain live', RED);
+      }
+      if (frameErrors < 3) requestAnimationFrame(frame);
+      else frameRunning = false;
+    }
   }
   requestAnimationFrame(frame);
 
@@ -2005,12 +2023,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     world = next;
     measureWorld();
     updateLit();
+    const islandIds = new Set(world.islands.map((i) => i.id));
+    for (const id of heartbeat.keys()) if (!islandIds.has(id)) heartbeat.delete(id);
     for (const i of world.islands) {
       const seen = i.node?.last_seen_at ?? null;
       const h = heartbeat.get(i.id);
       if (!h) heartbeat.set(i.id, { seen, blink: 0 });
       else if (h.seen !== seen) { h.seen = seen; h.blink = 1; }
     }
+    resumeFrame();
     if (reshaped && flight) aim();
     // First frame: start pulled back and above, and let the camera ease in.
     if (reshaped && !userMoved) { const first = !cam.x && !cam.y; fit(); if (first) { cam.x = cam.tx; cam.y = cam.ty - 260; cam.z = cam.tz * 0.45; } }

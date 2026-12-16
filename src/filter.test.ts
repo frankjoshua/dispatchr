@@ -9,14 +9,24 @@ const agent = (space_slug: string, tags: string[], provider?: string): Agent => 
 }) as unknown as Agent;
 const none = { spaces: new Set<string>(), tags: new Set<string>(), services: new Set<string>() };
 
-it('keeps saved Antigravity filters working without a duplicate Google option', async () => {
+it('keeps saved Antigravity and T3 provider filters normalized and drops blank entries', async () => {
   vi.resetModules();
-  vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ services: ['antigravity_work', 'google'] }) });
+  vi.stubGlobal('localStorage', {
+    getItem: () => JSON.stringify({
+      spaces: ['   '],
+      tags: [''],
+      services: ['antigravity_work', 'google', 'codex_work', 'claudeAgent_lab', '   '],
+    }),
+  });
   try {
     const { filter, passes } = await import('./filter');
-    expect([...filter.services]).toEqual(['google']);
+    expect([...filter.spaces]).toEqual([]);
+    expect([...filter.tags]).toEqual([]);
+    expect([...filter.services]).toEqual(['google', 'openai', 'anthropic']);
     expect(passes(agent('work', [], 'antigravity_work'))).toBe(true);
-    expect(passes(agent('work', [], 'anthropic'))).toBe(false);
+    expect(passes(agent('work', [], 'codex_work'))).toBe(true);
+    expect(passes(agent('work', [], 'claudeAgent_lab'))).toBe(true);
+    expect(passes(agent('work', [], 'openrouter'))).toBe(false);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

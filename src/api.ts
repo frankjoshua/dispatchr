@@ -58,6 +58,25 @@ export const api = {
 
 const SILENT_MS = 60_000; // rostr pings every 25 s
 
+/** Parses one complete SSE block (lines before the blank-line terminator) into a stream item, or null to skip. */
+export function parseSseBlock(block: string): StreamItem | null {
+  const lines = block.split(/\r?\n/);
+  const field = (name: string) =>
+    lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, ''));
+  const data = field('data').join('\n');
+  if (!data) return null;
+  let frame: unknown;
+  try { frame = JSON.parse(data); } catch { return null; }
+  if (!isObj(frame)) return null;
+  // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
+  if (field('event').at(-1) === 'usage') {
+    if (Array.isArray(frame.agents)) return { kind: 'usage', frame: frame as unknown as UsageFrame }; // shape per the contract's UsageFrame
+    return null;
+  }
+  if (typeof frame.seq === 'number') return { kind: 'event', event: frame as unknown as RostrEvent }; // shape per the contract's Event
+  return null;
+}
+
 // GET /v1/stream over fetch, since EventSource cannot send headers (the dev proxy adds them today, a
 // hosted build may not). Calls onOpen once the response is up, yields each log event and usage frame,
 // and returns when the server closes the stream. A stream silent for SILENT_MS is taken for dead (a
@@ -65,6 +84,7 @@ const SILENT_MS = 60_000; // rostr pings every 25 s
 async function* stream(since: number, onOpen: () => void): AsyncGenerator<StreamItem> {
   const ctrl = new AbortController();
   let watchdog: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<string> | null = null;
   const arm = () => {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => ctrl.abort(new Error(`no data from /v1/stream for ${SILENT_MS / 1000} s`)), SILENT_MS);
@@ -74,7 +94,7 @@ async function* stream(since: number, onOpen: () => void): AsyncGenerator<Stream
     const res = await fetch(`${BASE}/v1/stream?since=${since}`, { headers: { accept: 'text/event-stream' }, signal: ctrl.signal });
     if (!res.ok || !res.body) throw new ApiError(res.status, 'stream', res.statusText);
     onOpen();
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     for (;;) {
       const { value, done } = await reader.read();
@@ -83,23 +103,15 @@ async function* stream(since: number, onOpen: () => void): AsyncGenerator<Stream
       buf += value;
       let cut: number;
       while ((cut = buf.search(/\r?\n\r?\n/)) >= 0) {
-        const lines = buf.slice(0, cut).split(/\r?\n/);
+        const block = buf.slice(0, cut);
         buf = buf.slice(cut).replace(/^\r?\n\r?\n/, '');
-        const field = (name: string) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, ''));
-        const data = field('data').join('\n');
-        if (!data) continue;
-        const frame: unknown = JSON.parse(data);
-        if (!isObj(frame)) continue;
-        // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
-        if (field('event')[0] === 'usage') {
-          if (Array.isArray(frame.agents)) yield { kind: 'usage', frame: frame as unknown as UsageFrame }; // shape per the contract's UsageFrame
-        } else if (typeof frame.seq === 'number') {
-          yield { kind: 'event', event: frame as unknown as RostrEvent }; // shape per the contract's Event
-        }
+        const item = parseSseBlock(block);
+        if (item) yield item;
       }
     }
   } finally {
     clearTimeout(watchdog);
     ctrl.abort();
+    void reader?.cancel().catch(() => {});
   }
 }

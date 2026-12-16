@@ -30,7 +30,7 @@
       </div>
     </div>
     <div class="filter">
-      <button type="button" id="filter-btn" class="settings-btn filter-btn" aria-expanded="false" aria-controls="filter-menu" title="Filter by space or tag">
+      <button type="button" id="filter-btn" class="settings-btn filter-btn" aria-expanded="false" aria-controls="filter-menu" aria-label="Filter by space, service or tag" title="Filter by space, service or tag">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2.5h13l-5 6v5l-3 1.5v-6.5z" fill="currentColor"/></svg><b id="filter-count"></b>
       </button>
       <div class="settings-menu filter-menu" id="filter-menu" role="dialog" aria-label="Filter" hidden></div>
@@ -79,17 +79,17 @@
   <aside class="right panel" aria-label="Agents">
     <button type="button" class="rail" data-fold="right" title="Expand (])"><b>◂</b><span>UNITS · SPEND · UPCOMING</span></button>
     <h2>
-      <span class="views" role="tablist">
-        <button type="button" role="tab" data-view="units" aria-selected="true">UNITS</button>
-        <button type="button" role="tab" data-view="spend" aria-selected="false">SPEND</button>
-        <button type="button" role="tab" data-view="upcoming" aria-selected="false">UPCOMING</button>
+      <span class="views" role="tablist" aria-label="Right panel views">
+        <button type="button" role="tab" id="tab-units" data-view="units" aria-selected="true" aria-controls="roster" tabindex="0">UNITS</button>
+        <button type="button" role="tab" id="tab-spend" data-view="spend" aria-selected="false" aria-controls="ledger" tabindex="-1">SPEND</button>
+        <button type="button" role="tab" id="tab-upcoming" data-view="upcoming" aria-selected="false" aria-controls="upcoming" tabindex="-1">UPCOMING</button>
       </span>
       <small id="units-count"></small>
       <button type="button" class="fold" data-fold="right" title="Collapse (])" aria-label="Collapse the units panel">▸</button>
     </h2>
-    <div id="roster"></div>
-    <div id="ledger"></div>
-    <div id="upcoming"></div>
+    <div id="roster" role="tabpanel" aria-labelledby="tab-units"></div>
+    <div id="ledger" role="tabpanel" aria-labelledby="tab-spend"></div>
+    <div id="upcoming" role="tabpanel" aria-labelledby="tab-upcoming"></div>
   </aside>
 
   <section class="card panel" id="card" aria-label="Selected agent"></section>

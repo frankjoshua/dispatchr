@@ -133,4 +133,34 @@ describe('current session', () => {
       page = Infinity;
     }
   });
+
+  it('drops an older overlapping refresh response that finishes after a newer one', async () => {
+    const one: Agent = {
+      id: 'one', name: 'one', space_id: 'work-space', space_slug: 'work', node_id: 'work-node', node_name: 'workstation',
+      kind: 'omp', profile: 'omp', cwd: '/work/project', workspace_label: null,
+      session_id: 's1', resume: true, relaunch_on_exit: false, enabled: true, tags: [], notes: '',
+      principal_id: 'principal-one', created_at: '2026-10-19T12:00:00Z', retired_at: null, status: 'idle',
+      node_state: 'online', channels: [], links: {}, reports_to: null,
+    };
+    store.all = new Map([[one.id, one]]);
+    const slow = Promise.withResolvers<UsageRow[]>();
+    let batch = 0;
+    usage.start({
+      usage: async (q) => {
+        const myBatch = batch;
+        const sourceRows = myBatch === 1 ? await slow.promise : [spent('s1', 1, 9)];
+        const data = sourceRows.filter((r) => (!q.from || !r.hour || r.hour >= q.from) && (!q.to || !r.hour || r.hour < q.to));
+        return { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), rows: data };
+      },
+    });
+    batch = 1;
+    const first = usage.refresh();
+    batch = 2;
+    const second = usage.refresh();
+    await second;
+    expect(usage.agents.get('one')?.cost).toBe(9);
+    slow.resolve([spent('s1', 1, 1)]);
+    await first;
+    expect(usage.agents.get('one')?.cost).toBe(9);
+  });
 });

@@ -99,6 +99,7 @@ class Store {
   private changeQueued = false;
   private refreshStarted = 0;
   private refreshApplied = 0;
+  private streamLive = false;
 
   onChange(fn: ChangeListener) { this.changeListeners.add(fn); }
   onEvent(fn: EventListener) { this.eventListeners.add(fn); }
@@ -194,6 +195,10 @@ class Store {
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
     for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));
+    if (this.streamLive && this.conn === 'error') {
+      this.conn = 'live';
+      this.error = null;
+    }
     this.changed();
   }
 
@@ -225,12 +230,16 @@ class Store {
 
   private async follow() {
     let backoff = 1000;
+    let reconnected = false;
     for (;;) {
       const opened = () => {
+        this.streamLive = true;
         this.conn = 'live';
         this.error = null;
         backoff = 1000;
         this.changed();
+        // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched once connected.
+        if (reconnected) this.refresh().catch((err) => this.fail(err));
         for (const fn of this.openListeners) fn();
       };
       try {
@@ -238,19 +247,19 @@ class Store {
           if (item.kind === 'event') this.receive(item.event);
           else {
             const now = Date.now();
-            for (const a of item.frame.agents) this.noteActive(a.agent_id, now);
+            for (const a of item.frame.agents) if (this.all.has(a.agent_id)) this.noteActive(a.agent_id, now);
             for (const fn of this.usageListeners) fn(item.frame);
           }
         }
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
       }
+      this.streamLive = false;
+      reconnected = true;
       this.conn = 'reconnecting';
       this.changed();
       await delay(backoff);
       backoff = Math.min(backoff * 2, 15_000);
-      // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched.
-      this.refresh().catch((err) => this.fail(err));
     }
   }
 

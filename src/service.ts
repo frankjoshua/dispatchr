@@ -63,9 +63,10 @@ function canonical(raw: string): string | null {
   if (!clean) return null;
   if (Object.hasOwn(ALIASES, clean)) return ALIASES[clean];
   // T3 reports the provider instance, which can include a profile suffix.
-  if (clean.startsWith('google-') || /^antigravity(?:$|[_-])/.test(clean)) return 'google';
-  if (clean.startsWith('openai-')) return 'openai';
-  if (clean.startsWith('anthropic-')) return 'anthropic';
+  if (/^(?:google-)?vertex(?:$|[_-])/.test(clean)) return 'vertex';
+  if (/^(?:google|antigravity)(?:$|[_-])/.test(clean)) return 'google';
+  if (/^(?:openai|codex)(?:$|[_-])/.test(clean)) return 'openai';
+  if (/^(?:anthropic|claudeagent|claude-code)(?:$|[_-])/.test(clean)) return 'anthropic';
   return null;
 }
 
@@ -80,21 +81,27 @@ export function serviceById(id: string): ServiceLook {
   return { id: key, label: label || id, glyph, color: hashColor(key) };
 }
 
+/** A known service named in a slash-qualified model id (e.g. `openai-codex/gpt-6.2-sol`, `gateway/anthropic/claude-opus-5-5`). */
+function fromQualifiedSegment(full: string): string | null {
+  const slash = full.lastIndexOf('/');
+  if (slash <= 0) return null;
+  const segs = full.slice(0, slash).split('/');
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const hit = canonical(segs[i]);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function fromModelPrefix(rawModel: string): string | null {
   const full = rawModel.trim().toLowerCase();
   if (!full) return null;
-  // Provider-qualified model ids (e.g. `openai-codex/gpt-6.2-sol`, `gateway/anthropic/claude-opus-5-5`).
+  const qualified = fromQualifiedSegment(full);
+  if (qualified) return qualified;
   const slash = full.lastIndexOf('/');
-  if (slash > 0) {
-    const segs = full.slice(0, slash).split('/');
-    for (let i = segs.length - 1; i >= 0; i--) {
-      const hit = canonical(segs[i]);
-      if (hit) return hit;
-    }
-  }
   const base = slash >= 0 ? full.slice(slash + 1) : full;
   if (base.startsWith('claude-')) return 'anthropic';
-  if (base.startsWith('gpt-') || base.startsWith('codex-') || /^o[134](?:$|[-.])/.test(base)) return 'openai';
+  if (base.startsWith('gpt-') || base.startsWith('codex-') || /^o[134](?:$|[-.:@\[])/.test(base)) return 'openai';
   if (base.startsWith('gemini-')) return 'google';
   if (base.startsWith('deepseek-')) return 'deepseek';
   if (base.startsWith('grok-')) return 'xai';
@@ -109,10 +116,9 @@ export function serviceOf(agent: Pick<Agent, 'inference'>): ServiceLook | null {
   if (provider) {
     const known = canonical(provider);
     if (known) return KNOWN_SERVICES[known];
-    // Gateway or custom provider (e.g. `custom-gateway` running `openai-codex/gpt-6.2-sol`): check the model's prefix.
-
+    // Gateway or custom provider (e.g. `custom-gateway` running `openai-codex/gpt-6.2-sol`): check only explicit provider segments.
     if (model.id) {
-      const qualified = model.id.includes('/') ? fromModelPrefix(model.id) : null;
+      const qualified = fromQualifiedSegment(model.id.trim().toLowerCase());
       if (qualified) return KNOWN_SERVICES[qualified];
     }
     return serviceById(provider);

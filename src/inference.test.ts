@@ -61,6 +61,9 @@ describe('model cast presets and future-proof mapping', () => {
     ['gpt-6.1-terra', 'terra'], ['claude-haiku-4-5', 'terra'], ['gemini-3-flash', 'terra'],
     ['gpt-5-mini', 'terra'], ['o4-mini', 'terra'], ['codex-mini-latest', 'terra'],
     ['gpt-5.6', 'codex'], ['openai/gpt-5.2-codex', 'codex'], ['gpt-4o', 'codex'], ['o3', 'codex'],
+    ['gpt-6.3-astra:high', 'astra'], ['claude-fable:thinking', 'fable'],
+    ['claude-3-5-sonnet@20241022', 'pi'], ['claude-3-opus@20240229', 'claude'],
+    ['claude-sonnet[1m]', 'pi'], ['gemini-3-flash:free', 'terra'], ['gpt-5-mini:free', 'terra'],
     [' ANTHROPIC/CLAUDE-OPUS-5-5 ', 'claude'],
   ])('uses %s as the %s cast regardless of runtime', (id, cast) => {
     expect(castFor({ kind: 'custom-runtime', inference: observed(id) })).toBe(cast);
@@ -70,6 +73,8 @@ describe('model cast presets and future-proof mapping', () => {
     const knownIds = new Set(CHARACTERS.map((c) => c.id));
     expect(modelFamily('nova-7.0-2027-01-15')).toBe('nova');
     expect(modelFamily('nova-7.2-preview')).toBe('nova');
+    expect(modelFamily('nova-7.0@20270115')).toBe('nova');
+    expect(modelFamily('nova-7.2:free')).toBe('nova');
     const v1 = castFor({ kind: 'custom-runtime', inference: observed('nova-7.0') });
     const v2 = castFor({ kind: 'custom-runtime', inference: observed('nova-7.2') });
     expect(knownIds.has(v1 as (typeof CHARACTERS)[number]['id'])).toBe(true);
