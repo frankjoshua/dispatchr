@@ -85,6 +85,7 @@ class Store {
   private changeQueued = false;
   private refreshStarted = 0;
   private refreshApplied = 0;
+  private streamLive = false;
 
   onChange(fn: ChangeListener) { this.changeListeners.add(fn); }
   onEvent(fn: EventListener) { this.eventListeners.add(fn); }
@@ -152,16 +153,26 @@ class Store {
   async refresh() {
     const started = ++this.refreshStarted;
     const seq = this.lastSeq;
-    const [nodes, agents, spaces] = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]);
+    const snapshot = await Promise.all([this.src.nodes(), this.src.agents(), this.src.spaces()]).catch((err) => {
+      if (started < this.refreshApplied || this.conn === 'reconnecting') return null;
+      throw err;
+    });
     // Refetches overlap (debounce, poll, reconnect): a response older than the one applied is dropped.
-    if (started < this.refreshApplied) return;
+    if (!snapshot || started < this.refreshApplied) return;
+    const [nodes, agents, spaces] = snapshot;
     this.refreshApplied = started;
+    // Events delivered while this snapshot was in flight can be newer than it: keep what they patched
+    // or retired (each scheduled a fresh snapshot). id → the type of its latest such event.
+    const patched = new Map<string, string>();
+    for (let i = this.events.length - 1; i >= 0 && this.events[i].seq > seq; i--) {
+      const { agent_id: id, type } = this.events[i];
+      if (id && !patched.has(id)) patched.set(id, type);
+    }
     const previous = this.all;
     this.allNodes = new Map(nodes.map((n) => [n.id, n]));
-    this.all = new Map(agents.filter((a) => !a.retired_at).map((a) => {
+    this.all = new Map(agents.filter((a) => !a.retired_at && patched.get(a.id) !== 'agent_retired').map((a) => {
       const prior = previous.get(a.id);
-      // An older poll can land after a live transition, before its debounced refetch.
-      if (prior && seq !== this.lastSeq && Date.parse(prior.status_since) > Date.parse(a.status_since)) return [a.id, prior];
+      if (prior && patched.has(a.id)) return [a.id, prior];
       a.artifacts = artifactList(a.artifacts);
       const since = this.statusSince.get(a.id);
       if (prior?.status !== a.status || since !== a.status_since) {
@@ -180,6 +191,10 @@ class Store {
     // Only agents a snapshot held: a new agent's first events arrive before the snapshot with it.
     for (const id of previous.keys()) if (!this.all.has(id)) this.forget(id);
     this.spaces = new Map(spaces.map((s) => [s.id, s]));
+    if (this.streamLive && this.conn === 'error') {
+      this.conn = 'live';
+      this.error = null;
+    }
     this.changed();
   }
 
@@ -272,12 +287,16 @@ class Store {
 
   private async follow() {
     let backoff = 1000;
+    let reconnected = false;
     for (;;) {
       const opened = () => {
+        this.streamLive = true;
         this.conn = 'live';
         this.error = null;
         backoff = 1000;
         this.changed();
+        // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched once connected.
+        if (reconnected) this.refresh().catch((err) => this.fail(err));
         for (const fn of this.openListeners) fn();
       };
       try {
@@ -285,19 +304,19 @@ class Store {
           if (item.kind === 'event') this.receive(item.event);
           else {
             const now = Date.now();
-            for (const a of item.frame.agents) this.noteActive(a.agent_id, now);
+            for (const a of item.frame.agents) if (this.all.has(a.agent_id)) this.noteActive(a.agent_id, now);
             for (const fn of this.usageListeners) fn(item.frame);
           }
         }
       } catch (err) {
         this.error = err instanceof Error ? err.message : String(err);
       }
+      this.streamLive = false;
+      reconnected = true;
       this.conn = 'reconnecting';
       this.changed();
       await delay(backoff);
       backoff = Math.min(backoff * 2, 15_000);
-      // Anything missed while down: the stream replays from lastSeq; the snapshot is refetched.
-      this.refresh().catch((err) => this.fail(err));
     }
   }
 

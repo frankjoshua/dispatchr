@@ -82,6 +82,7 @@ class Usage {
   private frameListeners = new Set<(agentId: string, cost: number, tokens: number) => void>();
   private resyncTimer = 0;
   private refreshId = 0;
+  private hoursId = 0;
   private source: UsageSource | null = null;
   private get src(): UsageSource {
     if (!this.source) throw new Error('usage.start(source) has not run');
@@ -189,11 +190,12 @@ class Usage {
   }
 
   private async loadHours(agentId: string, notify = true) {
+    const request = ++this.hoursId;
     const u = this.agents.get(agentId);
     if (!u) return;
     const thisHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
     const page = await this.src.usage({ agent: agentId, from: new Date(thisHour - 23 * HOUR_MS).toISOString(), by: 'agent,session,hour' }).catch(() => null);
-    if (this.watched !== agentId || this.agents.get(agentId) !== u || store.all.get(agentId)?.current_session !== u.session) return;
+    if (request !== this.hoursId || this.watched !== agentId || this.agents.get(agentId) !== u || store.all.get(agentId)?.current_session !== u.session) return;
     const hours = Array.from({ length: 24 }, () => 0);
     for (const r of page?.rows ?? []) {
       if (r.agent_id !== agentId || r.session !== u.session || !r.hour) continue;
@@ -206,6 +208,10 @@ class Usage {
 
   private apply(frame: UsageFrame) {
     const at = Date.now();
+    const cut = at - RATE_MS;
+    if (this.recent.length && this.recent[0].at < cut) {
+      this.recent = this.recent.filter((r) => r.at >= cut);
+    }
     for (const d of frame.agents) {
       // A frame names only an agent. It cannot establish or restore a session.
       const u = this.agents.get(d.agent_id);

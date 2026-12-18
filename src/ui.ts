@@ -285,9 +285,11 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
   });
 
   function fromHash() {
-    const m = /agent=([^&]+)/.exec(location.hash);
+    const m = /(?:^#|&)agent=([^&]+)/.exec(location.hash);
     if (!m) return;
-    const a = agentByRef(decodeURIComponent(m[1]), store.all.values());
+    let ref: string;
+    try { ref = decodeURIComponent(m[1]); } catch { return; }
+    const a = agentByRef(ref, store.all.values());
     if (a) flyTo(a.id);
   }
 
@@ -409,7 +411,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     const pills = pillsOf(a);
     const svc = settings.showService ? serviceOf(a) : null;
     const modelId = a.inference?.model?.id;
-    const svcPip = svc ? `<i class="svc" style="--sv:${svc.color}" title="${esc(svc.label)}${modelId ? ` · ${esc(modelId)}` : ''}">${esc(svc.glyph)}</i>` : '';
+    const svcPip = svc ? `<i class="svc" style="--sv:${svc.color}" role="img" aria-label="${esc(svc.label)}" title="${esc(svc.label)}${modelId ? ` · ${esc(modelId)}` : ''}">${esc(svc.glyph)}</i>` : '';
     return `<div class="unit st-${esc(a.status)}${a.id === selected ? ' sel' : ''}" data-unit="${esc(a.id)}" style="--s:${st.c};--lit:${rowLight(a)}">
       <button type="button" class="unit-target" data-id="${esc(a.id)}" data-k="${esc(a.id)}">${statusIcon(a.status)}${rowName(a, a.id === selected)}${svcPip}</button>
       ${pills ? `<span class="pills">${pills}</span>` : ''}
@@ -478,7 +480,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
       return;
     }
     select(id);
-    rowTap = { id, at: e.timeStamp, timer: window.setTimeout(() => { rowTap = null; flyTo(id, true); flushRoster(); }, DOUBLE_TAP_MS) };
+    rowTap = { id, at: e.timeStamp, timer: window.setTimeout(() => { rowTap = null; if (agentExists(id)) flyTo(id, true); flushRoster(); }, DOUBLE_TAP_MS) };
   });
   presence.onChange(() => { renderRoster(); inbox.render(); }); // dimming and badges follow the map
 
@@ -647,15 +649,37 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     setTab(b.dataset.tab ?? 'map');
   });
 
+  // The right panel shows units, session usage or the schedule inventory.
+  const viewTabs = [...document.querySelectorAll<HTMLButtonElement>('.views button[role="tab"]')];
   function setView(view: string) {
     document.body.dataset.view = view;
-    for (const b of document.querySelectorAll<HTMLElement>('.views button')) b.setAttribute('aria-selected', String(b.dataset.view === view));
+    for (const b of viewTabs) {
+      const on = b.dataset.view === view;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
     renderLedger();
     renderUpcoming();
   }
-  for (const b of document.querySelectorAll<HTMLElement>('.views button')) b.addEventListener('click', () => {
+  for (const b of viewTabs) b.addEventListener('click', () => {
     if (b.dataset.view === 'upcoming') upcoming.setAgent(null);
     setView(b.dataset.view ?? 'units');
+  });
+  $('.views').addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    const i = viewTabs.indexOf(e.target as HTMLButtonElement);
+    if (i < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % viewTabs.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + viewTabs.length) % viewTabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = viewTabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    const tab = viewTabs[next];
+    if (tab.dataset.view === 'upcoming') upcoming.setAgent(null);
+    setView(tab.dataset.view ?? 'units');
+    tab.focus();
   });
   setView('units');
   setTab('map');
@@ -744,17 +768,29 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
   }
   $('#open-model-characters').addEventListener('click', () => openDialog(characterEditor));
   $('#legend').addEventListener('click', () => openDialog(legend));
-  function menuToggle(button: HTMLElement, panel: HTMLElement, render?: () => void) {
-    const open = (show: boolean) => {
+  /** A header menu: opening one closes the others and focuses its first control; Escape closes it and returns focus to its button. */
+  function menuToggle(button: HTMLElement, panel: HTMLElement, first: string, onOpen: () => void) {
+    const open = (show: boolean, restoreFocus = false) => {
+      const hadFocus = panel.contains(document.activeElement);
       panel.hidden = !show;
       button.setAttribute('aria-expanded', String(show));
-      if (show) render?.();
+      if (show) {
+        closeMenu();
+        badgeEditor.close();
+        openSearch(false);
+        onOpen();
+        panel.querySelector<HTMLElement>(first)?.focus({ preventScroll: true });
+      } else if (restoreFocus && hadFocus) button.focus({ preventScroll: true });
     };
     button.addEventListener('click', () => open(panel.hidden));
-    addEventListener('keydown', (e) => { if (e.key === 'Escape') open(false); });
+    addEventListener('keydown', (e) => {
+      if (panel.hidden || !plainKey(e) || e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      open(false, true);
+    });
     return open;
   }
-  const openSettings = menuToggle(settingsBtn, settingsMenu);
+  const openSettings = menuToggle(settingsBtn, settingsMenu, 'select, input, button', () => openFilter(false));
   document.addEventListener('click', (e) => {
     if (!settingsMenu.hidden && !(e.target as HTMLElement).closest('.settings')) openSettings(false);
   });
@@ -835,7 +871,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     store.refilter();
   }
 
-  const openFilter = menuToggle(filterBtn, filterMenu, renderFilter);
+  const openFilter = menuToggle(filterBtn, filterMenu, 'button:not(:disabled)', () => { openSettings(false); renderFilter(); });
   document.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     const chip = t.closest<HTMLElement>('[data-filter-kind]');
@@ -860,15 +896,25 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
   let searchAt = 0;
   let searchReturnFocus: HTMLElement | null = null;
 
-  function renderSearch() {
+  const searchWaits = pressGuard(searchResults, renderSearch);
+  function renderSearch(reset = false) {
+    // Live activity reorders hits. Enter must still open the highlighted agent, or none if it left.
+    const previous = searchAt;
+    const highlighted = searchHits[previous]?.id;
     searchHits = searchAgents(store.agents.values(), searchQ.value, store.lastActive, Date.now());
-    searchAt = Math.min(searchAt, Math.max(0, searchHits.length - 1));
-    searchResults.innerHTML = searchHits.length ? searchHits.map((a, i) => {
+    if (reset) searchAt = 0;
+    else if (highlighted) searchAt = searchHits.findIndex((a) => a.id === highlighted);
+    const held = searchResults.contains(document.activeElement);
+    draw(searchResults, searchHits.length ? searchHits.map((a, i) => {
       const k = kindOf(a.kind), st = statusOf(a.status), t = store.lastActive.get(a.id);
       const when = a.status === 'working' ? 'now' : t ? ago(new Date(t).toISOString()) : 'not lately';
       const web = webLink(a);
-      return `<li><button type="button" class="search-open"${i === searchAt ? ' aria-current="true"' : ''} data-find="${esc(a.id)}" aria-label="Open web UI for ${esc(a.name)}" title="${web ? 'Open web UI (Enter)' : 'No web UI link reported'}"${web ? '' : ' disabled'}><i style="color:${k.c}">${esc(k.glyph)}</i><span>${esc(a.name)}<small>${esc(a.space_slug)} · ${esc(when)}${web ? '' : ' · no web UI'}</small></span><em style="color:${st.c}">${esc(st.label)}</em></button><button type="button" class="search-select" data-find-select="${esc(a.id)}" aria-label="Select ${esc(a.name)} on map" title="Select on map without opening the web UI">Select</button></li>`;
-    }).join('') : '<li class="none">No agent by that name</li>';
+      return `<li><button type="button" class="search-open"${i === searchAt ? ' aria-current="true"' : ''} data-find="${esc(a.id)}" data-k="open/${esc(a.id)}" aria-label="Open web UI for ${esc(a.name)}" title="${web ? 'Open web UI (Enter)' : 'No web UI link reported'}"${web ? '' : ' disabled'}><i style="color:${k.c}">${esc(k.glyph)}</i><span>${esc(a.name)}<small>${esc(a.space_slug)} · ${esc(when)}${web ? '' : ' · no web UI'}</small></span><em style="color:${st.c}">${esc(st.label)}</em></button><button type="button" class="search-select" data-find-select="${esc(a.id)}" data-k="select/${esc(a.id)}" aria-label="Select ${esc(a.name)} on map" title="Select on map without opening the web UI">Select</button></li>`;
+    }).join('') : '<li class="none">No agent by that name</li>');
+    if (held && !searchResults.contains(document.activeElement)) searchQ.focus();
+    if (!reset && previous !== searchAt && searchAt >= 0 && document.activeElement === searchQ) {
+      searchResults.children.item(searchAt)?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function openSearch(open: boolean) {
@@ -879,7 +925,8 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     if (!wasOpen) {
       searchReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       searchQ.value = '';
-      resetSearch();
+      renderSearch(true);
+      searchResults.scrollTop = 0;
       badgeEditor.close();
       openSettings(false);
       openFilter(false);
@@ -898,17 +945,12 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
   }
 
   searchBtn.addEventListener('click', () => openSearch(searchMenu.hidden));
-  function resetSearch() {
-    searchAt = 0;
-    renderSearch();
-    searchResults.scrollTop = 0;
-  }
-  searchQ.addEventListener('input', resetSearch);
+  searchQ.addEventListener('input', () => { renderSearch(true); searchResults.scrollTop = 0; });
   searchQ.addEventListener('keydown', (e) => {
     if (!plainKey(e)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      searchAt = (searchAt + (e.key === 'ArrowDown' ? 1 : -1) + searchHits.length) % Math.max(1, searchHits.length);
+      searchAt = (e.key === 'ArrowDown' ? searchAt + 1 : Math.max(0, searchAt) - 1 + searchHits.length) % Math.max(1, searchHits.length);
       renderSearch();
       searchResults.children.item(searchAt)?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter' && searchHits[searchAt]) {
@@ -932,7 +974,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
   searchResults.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
     const selectId = target.closest<HTMLElement>('[data-find-select]')?.dataset.findSelect;
-    if (selectId) { openSearch(false); flyTo(selectId); return; }
+    if (selectId && agentExists(selectId)) { openSearch(false); flyTo(selectId); return; }
     const id = target.closest<HTMLElement>('[data-find]')?.dataset.find;
     if (id) pick(id);
   });
@@ -970,6 +1012,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     renderFilter();
     if (selected && !store.agents.has(selected)) select(null);
     if (!menu.hidden) renderMenu(); // links follow the agent to where it runs
+    if (!searchMenu.hidden && !searchWaits()) renderSearch();
     artifactPanel.update(store.agents.get(artifactPanel.agentId ?? ''));
     map.refresh();
     renderStats();

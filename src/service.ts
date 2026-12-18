@@ -27,54 +27,79 @@ export const KNOWN_SERVICES: Record<string, ServiceLook> = {
 };
 
 const ALIASES: Record<string, string> = {
+  anthropic: 'anthropic',
   claudeagent: 'anthropic',
   'claude-code': 'anthropic',
   claude: 'anthropic',
+  openai: 'openai',
+  'openai-codex': 'openai',
   codex: 'openai',
+  google: 'google',
+  antigravity: 'google',
+  'google-ai': 'google',
+  'google-ai-ultra': 'google',
+  'google-ai-studio': 'google',
+  'google-gemini-cli': 'google',
   gemini: 'google',
+  openrouter: 'openrouter',
+  xai: 'xai',
   'x-ai': 'xai',
+  deepseek: 'deepseek',
+  bedrock: 'bedrock',
   'amazon-bedrock': 'bedrock',
+  vertex: 'vertex',
   'google-vertex': 'vertex',
+  ollama: 'ollama',
 };
 
 const EXTRA_COLORS = ['#c084fc', '#f472b6', '#2dd4bf', '#fb923c', '#38bdf8', '#a3e635'];
 
 function canonical(raw: string): string | null {
   const clean = raw.trim().toLowerCase();
-  if (Object.hasOwn(KNOWN_SERVICES, clean)) return clean;
+  if (!clean) return null;
   if (Object.hasOwn(ALIASES, clean)) return ALIASES[clean];
   // T3 reports the provider instance, which can include a profile suffix.
-  if (clean.startsWith('google-') || /^antigravity(?:$|[_-])/.test(clean)) return 'google';
-  if (clean.startsWith('openai-')) return 'openai';
-  if (clean.startsWith('anthropic-')) return 'anthropic';
+  // Match the longest alias first: google-vertex-us is Vertex, not Google.
+  for (let i = clean.length - 1; i > 0; i--) {
+    if (clean[i] !== '-' && clean[i] !== '_') continue;
+    const prefix = clean.slice(0, i);
+    if (Object.hasOwn(ALIASES, prefix)) return ALIASES[prefix];
+  }
   return null;
 }
 
 /** A service look for any canonical or custom service id (used by filters for 0-count remembered choices too). */
 export function serviceById(id: string): ServiceLook {
   const key = id.trim().toLowerCase();
+  if (Object.hasOwn(KNOWN_SERVICES, key)) return KNOWN_SERVICES[key];
   const mapped = canonical(key);
-  if (mapped) return KNOWN_SERVICES[mapped];
+  if (mapped && Object.hasOwn(KNOWN_SERVICES, mapped)) return KNOWN_SERVICES[mapped];
   const label = key.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
   const glyph = (key.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
   return { id: key, label: label || id, glyph, color: EXTRA_COLORS[fnv1a(key) % EXTRA_COLORS.length] };
 }
 
+/** A known service named in a slash-qualified model id (e.g. `openai-codex/gpt-6.2-sol`, `gateway/anthropic/claude-opus-5-5`). */
+function fromQualifiedSegment(full: string): string | null {
+  const slash = full.lastIndexOf('/');
+  if (slash <= 0) return null;
+  const segs = full.slice(0, slash).split('/');
+  for (let i = segs.length - 1; i >= 0; i--) {
+    // A model namespace can be an organization (e.g. openai-community), not a T3 profile.
+    if (Object.hasOwn(ALIASES, segs[i])) return ALIASES[segs[i]];
+  }
+  return null;
+}
+
 function fromModelPrefix(rawModel: string): string | null {
   const full = rawModel.trim().toLowerCase();
   if (!full) return null;
-  // Provider-qualified model ids (e.g. `openai-codex/gpt-6.2-sol`, `gateway/anthropic/claude-opus-5-5`).
+  const qualified = fromQualifiedSegment(full);
+  if (qualified) return qualified;
   const slash = full.lastIndexOf('/');
-  if (slash > 0) {
-    const segs = full.slice(0, slash).split('/');
-    for (let i = segs.length - 1; i >= 0; i--) {
-      const hit = canonical(segs[i]);
-      if (hit) return hit;
-    }
-  }
   const base = slash >= 0 ? full.slice(slash + 1) : full;
   if (base.startsWith('claude-')) return 'anthropic';
-  if (base.startsWith('gpt-') || base.startsWith('codex-') || /^o[134](?:$|[-.])/.test(base)) return 'openai';
+  if (base.startsWith('gpt-') || base.startsWith('codex-') || /^o[134](?:$|[-.:@[])/.test(base)) return 'openai';
   if (base.startsWith('gemini-')) return 'google';
   if (base.startsWith('deepseek-')) return 'deepseek';
   if (base.startsWith('grok-')) return 'xai';
@@ -86,12 +111,19 @@ export function serviceOf(agent: Pick<Agent, 'inference'>): ServiceLook | null {
   const model = agent.inference?.model;
   if (!model) return null;
   const provider = model.provider?.trim() ?? '';
-  const known = canonical(provider);
-  if (known) return KNOWN_SERVICES[known];
-  // A qualified id can identify a service behind a custom gateway. A bare model name cannot override it.
-  if (model.id && (!provider || model.id.includes('/'))) {
+  if (provider) {
+    const known = canonical(provider);
+    if (known) return KNOWN_SERVICES[known];
+    // Gateway or custom provider (e.g. `custom-gateway` running `openai-codex/gpt-6.2-sol`): check only explicit provider segments.
+    if (model.id) {
+      const qualified = fromQualifiedSegment(model.id.trim().toLowerCase());
+      if (qualified) return KNOWN_SERVICES[qualified];
+    }
+    return serviceById(provider);
+  }
+  if (model.id) {
     const inferred = fromModelPrefix(model.id);
     if (inferred) return KNOWN_SERVICES[inferred];
   }
-  return provider ? serviceById(provider) : null;
+  return null;
 }

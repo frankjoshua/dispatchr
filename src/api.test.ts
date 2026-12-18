@@ -1,10 +1,15 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { api } from './api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api, parseSseBlock } from './api';
+import { ApiError } from './http';
 import { preferenceApi } from './preference-api';
+import type { StreamItem } from './store';
 
 const prefs = '/v1/me/preferences/dispatchr';
 const document = { revision: 2, updated_at: '2026-12-01T12:00:00Z', value: { theme: 'farm' } };
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it('keeps descending history filters fixed and uses the same guarded decoder for history and SSE', async () => {
   const event = { seq: 8, type: 'future_event', at: '2026-01-01T01:00:00Z', data: {}, space_id: null, node_id: null, agent_id: null, actor_id: 'node' };
@@ -69,4 +74,87 @@ it('enforces the 64 KiB boundary on compact UTF-8 value bytes, not characters or
   await preferenceApi.write({ x });
   await expect(preferenceApi.write({ x: x + 'a' })).rejects.toThrow('64 KiB');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+
+const row = { agent_id: 'a', space_id: 's', cost: 1, input: 2, output: 3, cache_read: 4, cache_write: 5, reasoning: 6 };
+
+describe('parseSseBlock', () => {
+  it('parses log events, usage frames, multi-line data, and CRLF endings', () => {
+    const ev = parseSseBlock('id: 7\r\ndata: {"seq":7,"at":"2026-12-15T00:00:00Z","type":"launched","space_id":null,"node_id":null,"agent_id":null,"actor_id":null,"data":{}}');
+    expect(ev).toMatchObject({ kind: 'event', event: { seq: 7, type: 'launched' } });
+
+    const usage = parseSseBlock('event: usage\ndata: {"node_id":"n1",\ndata: "agents":[{"agent_id":"a","space_id":"s","cost":1,"input":2,"output":3,"cache_read":4,"cache_write":5,"reasoning":6}]}');
+    expect(usage).toEqual({ kind: 'usage', frame: { node_id: 'n1', agents: [row] } });
+  });
+
+  it('uses the last event field when repeated and skips non-JSON or incomplete frames', () => {
+    const usage = parseSseBlock('event: message\nevent: usage\ndata: {"node_id":"n1","agents":[{"agent_id":"a","space_id":"s","cost":1,"input":2,"output":3,"cache_read":4,"cache_write":5,"reasoning":6}]}');
+    expect(usage).toEqual({ kind: 'usage', frame: { node_id: 'n1', agents: [row] } });
+
+    expect(parseSseBlock(': ping')).toBeNull();
+    expect(parseSseBlock('data: ping')).toBeNull();
+    expect(parseSseBlock('data: {broken')).toBeNull();
+    expect(parseSseBlock('data: "scalar"')).toBeNull();
+    expect(parseSseBlock('data: {"no_seq":true}')).toBeNull();
+    expect(parseSseBlock('event: usage\ndata: {"node_id":"n1"}')).toBeNull();
+    expect(parseSseBlock('event: usage\ndata: {"node_id":"n1","agents":[]}')).toBeNull();
+  });
+});
+
+describe('api.stream', () => {
+  function streamOf(chunks: string[]) {
+    const enc = new TextEncoder();
+    return new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        for (const chunk of chunks) ctrl.enqueue(enc.encode(chunk));
+        ctrl.close();
+      },
+    });
+  }
+
+  it('assembles split chunks and survives malformed SSE data without dropping the stream', async () => {
+    const body = streamOf([
+      ': heartbeat\n\ndata: not-json\n\n',
+      'data: {"seq":999}\n\nevent: usage\ndata: {"node_id":"n1","agents":[null]}\n\n',
+      'event: usage\ndata: {"node_id":"n1","agents":[{"agent_id":"a","space_id":"s","cost":1}]}\n\n',
+      'data: {"seq":1,"at":"2026-12-15T00:00:00Z","type":"launched",',
+      '"space_id":null,"node_id":null,"agent_id":null,"actor_id":null,"data":{}}\n\n',
+      'event: usage\ndata: {"node_id":"n1","agents":[{"agent_id":"a","space_id":"s","cost":1,"input":2,"output":3,"cache_read":4,"cache_write":5,"reasoning":6}]}\n\n',
+    ]);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+    const onOpen = vi.fn();
+    const items: StreamItem[] = [];
+    for await (const item of api.stream(0, onOpen)) items.push(item);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({ kind: 'event', event: { seq: 1 } });
+    expect(items[1]).toEqual({ kind: 'usage', frame: { node_id: 'n1', agents: [row] } });
+  });
+
+  it('throws ApiError on non-OK stream response without calling onOpen', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 503, statusText: 'Unavailable' })));
+    const onOpen = vi.fn();
+    await expect(async () => {
+      for await (const _item of api.stream(0, onOpen)) { /* empty */ }
+    }).rejects.toBeInstanceOf(ApiError);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('aborts a silent stream when the watchdog elapses', async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        aborted = true;
+        reject(init.signal?.reason ?? new Error('aborted'));
+      });
+    })));
+    const iter = api.stream(0, vi.fn())[Symbol.asyncIterator]();
+    const pending = iter.next();
+    const settled = expect(pending).rejects.toThrow(/no data from \/v1\/stream/);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settled;
+    expect(aborted).toBe(true);
+  });
 });

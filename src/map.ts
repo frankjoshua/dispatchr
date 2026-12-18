@@ -1536,11 +1536,17 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
   }
 
   let last = performance.now();
+  let frameErrors = 0;
+  let frameRunning = true;
+  function resumeFrame() {
+    if (frameRunning) return;
+    frameErrors = 0;
+    frameRunning = true;
+    requestAnimationFrame(frame);
+  }
   // Browsers stop frames for a hidden tab while events keep arriving: an effect queued then would replay when the tab is next shown.
   const animating = () => performance.now() - last < 1000;
-  function frame(now: number) {
-    const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
-    if (now - last < pace) { requestAnimationFrame(frame); return; }
+  function renderFrame(now: number) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     T += dt;
@@ -1573,7 +1579,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     boots.step(dt / 1.2);
     embers.step(dt / 0.9, 1, emberLanded);
     // Under a phone tab there is nothing to draw; the light and the effects above still move on.
-    if (covered && PHONE.matches) { requestAnimationFrame(frame); return; }
+    if (covered && PHONE.matches) return;
 
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     const painted = art();
@@ -1646,7 +1652,28 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
       }
     } finally { ctx.globalAlpha = 1; }
     floatOverlay();
-    requestAnimationFrame(frame);
+  }
+
+  function frame(now: number) {
+    try {
+      const pace = document.hasFocus() ? (lively(now) ? FULL_MS : AMBIENT_MS) : lively(now) ? AMBIENT_MS : BEHIND_MS;
+      if (now - last >= pace) {
+        renderFrame(now);
+        frameErrors = 0;
+      }
+      requestAnimationFrame(frame);
+    } catch (err) {
+      setShade(0);
+      // A painter can fail inside save()/clip(); resetting only the transform leaves the clip in force.
+      ctx.reset();
+      frameErrors += 1;
+      if (frameErrors === 1) {
+        console.error('map render failed', err);
+        showBanner('MAP ERROR', 'Panels remain live', RED);
+      }
+      if (frameErrors < 3) requestAnimationFrame(frame);
+      else frameRunning = false;
+    }
   }
   requestAnimationFrame(frame);
 
@@ -1796,12 +1823,15 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
     world = next;
     measureWorld();
     updateLit();
+    const islandIds = new Set(world.islands.map((i) => i.id));
+    for (const id of heartbeat.keys()) if (!islandIds.has(id)) heartbeat.delete(id);
     for (const i of world.islands) {
       const seen = i.node?.last_seen_at ?? null;
       const h = heartbeat.get(i.id);
       if (!h) heartbeat.set(i.id, { seen, blink: 0 });
       else if (h.seen !== seen) { h.seen = seen; h.blink = 1; }
     }
+    resumeFrame();
     if (reshaped && flight) aim();
     // First frame: start pulled back and above, and let the camera ease in.
     if (reshaped && !userMoved) { const first = !cam.x && !cam.y; fit(); if (first) { cam.x = cam.tx; cam.y = cam.ty - 260; cam.z = cam.tz * 0.45; } }

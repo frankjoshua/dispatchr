@@ -13,11 +13,12 @@ const KEY = preferenceKeys.filter;
 
 function load() {
   const saved = obj(readJson(KEY));
+  const named = (v: unknown) => strings(v).filter((s) => s.trim() !== '');
   return {
-    spaces: new Set(strings(saved.spaces)),
-    tags: new Set(strings(saved.tags)),
+    spaces: new Set(named(saved.spaces)),
+    tags: new Set(named(saved.tags)),
     // A previously unknown provider may now belong to a named service.
-    services: new Set(strings(saved.services).map((id) => serviceById(id).id)),
+    services: new Set(named(saved.services).map((id) => serviceById(id).id).filter(Boolean)),
   };
 }
 

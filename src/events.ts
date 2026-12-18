@@ -67,7 +67,7 @@ export function isChannelEvent(e: RostrEvent): e is Extract<RostrEvent, { type: 
 }
 
 function isEnvelope(v: unknown): v is Envelope & { type: string; data: Obj } {
-  return isObj(v) && typeof v.seq === 'number' && Number.isSafeInteger(v.seq) && v.seq >= 0 && text(v.at) &&
+  return isObj(v) && typeof v.seq === 'number' && Number.isSafeInteger(v.seq) && v.seq >= 0 && text(v.at) && Number.isFinite(Date.parse(v.at)) &&
     nullable(v.space_id) && nullable(v.node_id) && nullable(v.agent_id) && nullable(v.actor_id) && text(v.type) && isObj(v.data);
 }
 

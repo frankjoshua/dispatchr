@@ -19,6 +19,7 @@ class Presence {
   onChange(fn: () => void) { this.listeners.add(fn); }
 
   repack(keep: string | null) {
+    for (const id of this.revealed) if (!store.all.has(id)) this.revealed.delete(id);
     this.packed.clear();
     this.packedCounts.clear();
     if (settings.packQuiet && store.historyRead) {

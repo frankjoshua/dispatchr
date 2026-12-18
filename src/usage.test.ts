@@ -151,4 +151,21 @@ describe('current session', () => {
     expect(usage.hours).toEqual([]);
     expect(usage.rate()).toBe(0);
   });
+
+  it.each(['agent,session,role,name,model', 'agent,session,hour'])('ignores a late %s reply after a newer refresh', async (by) => {
+    const { usage, source } = await live([testAgent('one', { current_session: 's1' })], []);
+    const slow = Promise.withResolvers<UsagePage>();
+    let cost = 1;
+    source.usage = async (q) => cost === 1 && q.by === by ? slow.promise
+      : { from: q.from ?? '', to: q.to ?? '', by: q.by.split(','), next: null, rows: [spent('s1', 1, cost)] };
+    usage.watch('one');
+    const first = usage.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    cost = 9;
+    await usage.refresh();
+    slow.resolve({ from: '', to: '', by: [], next: null, rows: [spent('s1', 1, 1)] });
+    await first;
+    expect(usage.agents.get('one')?.cost).toBe(9);
+    expect(usage.hours.at(-2)).toBe(9);
+  });
 });

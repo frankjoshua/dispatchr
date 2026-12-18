@@ -43,14 +43,34 @@ const SILENT_MS = 60_000; // rostr pings every 25 s
 
 function isUsageDelta(row: unknown): row is UsageFrame['agents'][number] {
   return isObj(row) && typeof row.agent_id === 'string' && typeof row.space_id === 'string'
-    && Number.isFinite(row.cost) && Number.isFinite(row.input) && Number.isFinite(row.output)
-    && Number.isFinite(row.cache_read) && Number.isFinite(row.cache_write) && Number.isFinite(row.reasoning);
+    && Number.isSafeInteger(row.input) && Number.isSafeInteger(row.output) && Number.isSafeInteger(row.cache_read)
+    && Number.isSafeInteger(row.cache_write) && Number.isSafeInteger(row.reasoning) && Number.isFinite(row.cost);
+}
+
+/** One complete SSE block (the lines before its blank-line terminator) as a stream item, or null to skip. */
+export function parseSseBlock(block: string): StreamItem | null {
+  const lines = block.split(/\r?\n/);
+  const field = (name: string) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, ''));
+  const data = field('data').join('\n');
+  if (!data) return null;
+  let frame: unknown;
+  try { frame = JSON.parse(data); } catch { return null; }
+  if (!isObj(frame)) return null;
+  // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
+  if (field('event').at(-1) === 'usage') {
+    if (typeof frame.node_id !== 'string' || !Array.isArray(frame.agents)) return null;
+    const agents = frame.agents.filter(isUsageDelta);
+    return agents.length ? { kind: 'usage', frame: { node_id: frame.node_id, agents } } : null;
+  }
+  const event = parseEvent(frame);
+  return event && { kind: 'event', event };
 }
 
 // Read the stream directly so a missing heartbeat can abort the request, including after laptop sleep.
 async function* stream(since: number, onOpen: () => void): AsyncGenerator<StreamItem> {
   const ctrl = new AbortController();
   let watchdog: ReturnType<typeof setTimeout> | undefined;
+  let reader: ReadableStreamDefaultReader<string> | null = null;
   const arm = () => {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => ctrl.abort(new Error(`no data from /v1/stream for ${SILENT_MS / 1000} s`)), SILENT_MS);
@@ -60,7 +80,7 @@ async function* stream(since: number, onOpen: () => void): AsyncGenerator<Stream
     const res = await fetch(`${BASE}/v1/stream?since=${since}`, { headers: { accept: 'text/event-stream' }, signal: ctrl.signal });
     if (!res.ok || !res.body) throw new ApiError(res.status, 'stream', res.statusText);
     onOpen();
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
     for (;;) {
       const { value, done } = await reader.read();
@@ -69,27 +89,15 @@ async function* stream(since: number, onOpen: () => void): AsyncGenerator<Stream
       buf += value;
       let cut: number;
       while ((cut = buf.search(/\r?\n\r?\n/)) >= 0) {
-        const lines = buf.slice(0, cut).split(/\r?\n/);
+        const block = buf.slice(0, cut);
         buf = buf.slice(cut).replace(/^\r?\n\r?\n/, '');
-        const field = (name: string) => lines.filter((l) => l.startsWith(`${name}:`)).map((l) => l.slice(name.length + 1).replace(/^ /, ''));
-        const data = field('data').join('\n');
-        if (!data) continue;
-        let frame: unknown;
-        try { frame = JSON.parse(data); } catch { continue; }
-        if (!isObj(frame)) continue;
-        // Usage frames are ephemeral (no id, never replayed); everything else with a seq is a log event.
-        if (field('event')[0] === 'usage') {
-          if (typeof frame.node_id !== 'string' || !Array.isArray(frame.agents)) continue;
-          const agents = frame.agents.filter(isUsageDelta);
-          if (agents.length) yield { kind: 'usage', frame: { node_id: frame.node_id, agents } };
-        } else {
-          const event = parseEvent(frame);
-          if (event) yield { kind: 'event', event };
-        }
+        const item = parseSseBlock(block);
+        if (item) yield item;
       }
     }
   } finally {
     clearTimeout(watchdog);
     ctrl.abort();
+    void reader?.cancel().catch(() => {});
   }
 }

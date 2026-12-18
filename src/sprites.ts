@@ -38,7 +38,7 @@ function entry(name: string): Entry {
   const img = new Image();
   e = { img, ok: false, variants: {}, shaded: new Map() };
   const ref = e;
-  img.onload = () => { ref.ok = true; };
+  img.onload = () => { if (img.naturalWidth > 0 && img.naturalHeight > 0) ref.ok = true; };
   img.src = spriteUrl(name);
   entries.set(name, e);
   return e;
@@ -113,6 +113,7 @@ export function stand(
 ) {
   const iw = img instanceof HTMLImageElement ? img.naturalWidth : (img as HTMLCanvasElement).width;
   const ih = img instanceof HTMLImageElement ? img.naturalHeight : (img as HTMLCanvasElement).height;
+  if (!iw || !ih) return;
   const w = o.w ?? (h * iw) / ih;
   ctx.save();
   ctx.translate(x, y);

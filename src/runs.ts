@@ -25,6 +25,7 @@ export function prependWork(run: Run | undefined, start: number, end: number): R
  * one, blocked banks the stretch worked so far, anything else ends it (undefined).
  */
 export function nextRun(run: Run | undefined, status: string | null, at: number): Run | undefined {
+  if (!Number.isFinite(at)) return run;
   if (status === 'working') {
     if (!run) return { worked: 0, since: at };
     return run.since === null ? { worked: run.worked, since: at } : run;
