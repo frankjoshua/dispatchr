@@ -29,6 +29,7 @@ export interface StatusLook { label: string; c: string; icon: string; up: boolea
 const STATUSES: Record<string, Omit<StatusLook, 'c'>> = {
   working: { label: 'working', icon: '▶', up: true },
   idle: { label: 'idle', icon: 'z', up: true },
+  asleep: { label: 'asleep', icon: '☾', up: true },
   blocked: { label: 'blocked', icon: '!', up: true },
   done: { label: 'done', icon: '✓', up: true },
   unknown: { label: 'unknown', icon: '?', up: true },
@@ -61,7 +62,7 @@ export function wholeNameHtml(name: string): string {
   return `<span class="nm whole">${namePieces(name).map(esc).join('<wbr>')}</span>`;
 }
 
-export const STATUS_ORDER = ['working', 'blocked', 'idle', 'done', 'unknown', 'exited', 'missing', 'node_offline', 'disabled'];
+export const STATUS_ORDER = ['working', 'blocked', 'idle', 'asleep', 'done', 'unknown', 'exited', 'missing', 'node_offline', 'disabled'];
 
 export const nodeStateOf = (s: string) => ({ label: s, c: pal().nodeState[s] ?? pal().statusOther });
 

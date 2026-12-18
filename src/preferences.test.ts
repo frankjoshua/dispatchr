@@ -24,7 +24,6 @@ describe('personal settings', () => {
     values.set('dispatchr.filter', '{"tags":["api",4],"services":["google"]}');
     values.set('dispatchr.sections', '["space"]');
     values.set('dispatchr.folded', '["left"]');
-    values.set('dispatchr.visits', '{"order":["one"],"current":"one","dismissed":[]}');
     values.set('dispatchr.badges', '[{"name":"mr_*","color":"#F80"}]');
     values.set('dispatchr.artifacts.badge', '{"name":"artifacts","hide":true}');
     values.set('dispatchr.schedules.badge', '{"name":"schedules","urgency":"alarm"}');
@@ -35,19 +34,17 @@ describe('personal settings', () => {
     await sync.flush();
     expect(source.write).toHaveBeenCalledExactlyOnceWith({
       theme: 'lab', settings: { showService: true, dimQuiet: true }, future: [1], filter: { tags: [], services: ['google'] },
-      folded: ['left'], sections: ['space'], loop: { order: ['one'], current: 'one', dismissed: [] },
+      folded: ['left'], sections: ['space'],
       badges: [{ name: 'mr_*', color: '#ff8800' }], modelCharacters: [{ pattern: 'gpt-*', character: 'astra' }],
       artifactBadge: { name: 'artifacts', hide: true }, scheduleBadge: { name: 'schedules', urgency: 'alarm' },
     }, 5);
     expect(status).toHaveBeenLastCalledWith('synced');
   });
 
-  it('transfers loop choices, not visit timestamps or unrecognized browser fields', () => {
+  it('transfers recognized display choices only, not unrecognized or mistyped fields', () => {
     values.set('dispatchr.settings', '{"mapDetails":true,"other":true,"hideSleepers":1}');
-    values.set('dispatchr.visits', '{"visits":[{"id":"two","at":2},{"id":"one","at":1}],"notes":"local"}');
-    expect(migratedValue()).toEqual({
-      settings: { mapDetails: true }, loop: { order: ['one', 'two'], current: 'two', dismissed: [] },
-    });
+    values.set('dispatchr.visits', '{"order":["one"],"current":"one","dismissed":[]}');
+    expect(migratedValue()).toEqual({ settings: { mapDetails: true } });
   });
 
   it('does not create an empty document or treat a read failure as a 404', async () => {

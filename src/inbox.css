@@ -1,0 +1,44 @@
+/* The inbox (inbox-panel.ts), after T3 Code's sidebar: borderless rows, a status label only where the
+   shelf does not already say it, and shelf headers made of a label, a hairline, a count and a chevron. */
+
+.inbox-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 6px 10px; }
+.inbox-list ol { list-style: none; margin: 0 0 4px; padding: 0; }
+.inbox-row { border-radius: var(--r-s); }
+.inbox-row:hover, .inbox-row:focus-within { background: var(--row-hi); }
+.inbox-row.sel { background: var(--row-sel); box-shadow: var(--row-sel-sh); }
+.inbox-go {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: center; gap: 8px;
+  width: 100%; min-height: 30px; padding: 4px 8px; border: 0; background: none; cursor: pointer; text-align: left;
+  color: var(--txt); font: 600 12px var(--mono);
+}
+.inbox-go:focus-visible { outline: 1px solid var(--cy); outline-offset: -1px; border-radius: var(--r-s); }
+.inbox-row.sel .nm { font-weight: 700; }
+.inbox-go em { font: 700 9px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--s); white-space: nowrap; }
+.inbox-go time { min-width: 3ch; text-align: right; font: 10px var(--mono); color: var(--faint); }
+.inbox-row .pills { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 5px 32px; }
+.inbox-row button.badge { background: transparent; cursor: pointer; }
+.inbox-row:is(.st-node_offline, .st-exited, .st-disabled, .st-missing) .nm { opacity: 0.6; }
+.inbox-empty { margin: 4px 0 8px; padding: 8px; color: var(--dim); font: 11px var(--sans); }
+
+.shelf {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; margin-top: 4px; padding: 0 8px;
+  border: 0; border-radius: var(--r-s); background: none; cursor: pointer; color: var(--dim);
+  font: 600 11px var(--mono); letter-spacing: 0.04em;
+}
+.shelf:hover, .shelf:focus-visible { color: var(--txt); background: var(--row-hi); outline: none; }
+.shelf i { flex: 1; min-width: 8px; height: 1px; background: var(--line); }
+.shelf small { font: 500 11px var(--mono); font-variant-numeric: tabular-nums; }
+.shelf b { font-size: 10px; transition: rotate 0.15s; }
+.shelf[aria-expanded='false'] b { rotate: -90deg; }
+body.painted .shelf span { font-family: var(--display); }
+
+@media (pointer: coarse) {
+  .inbox-go, .shelf { min-height: 44px; }
+  .inbox-row button.badge { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 820px), (max-height: 500px) {
+  .inbox-go { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf b { transition: none; }
+}

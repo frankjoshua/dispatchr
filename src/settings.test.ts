@@ -67,18 +67,18 @@ describe('badge settings persistence', () => {
   });
 });
 
-describe('navigation mode persistence', () => {
-  it('enables attention-only navigation for existing preferences and retains an explicit all-agents choice', async () => {
+describe('display setting persistence', () => {
+  it('keeps saved choices and defaults the rest when one is changed', async () => {
     values.set('dispatchr.settings', JSON.stringify({ hideSleepers: false, dimQuiet: false }));
     const first = await import('./settings');
-    expect(first.settings.navigationAttentionOnly).toBe(true);
-    first.setSetting('navigationAttentionOnly', false);
+    expect(first.settings.packQuiet).toBe(true);
+    first.setSetting('packQuiet', false);
     const reloaded = await anotherTab();
-    expect(reloaded.settings.navigationAttentionOnly).toBe(false);
+    expect(reloaded.settings.packQuiet).toBe(false);
     expect(reloaded.settings.hideSleepers).toBe(false);
     expect(reloaded.settings.dimQuiet).toBe(false);
-    reloaded.setSetting('navigationAttentionOnly', true);
-    expect((await anotherTab()).settings.navigationAttentionOnly).toBe(true);
+    reloaded.setSetting('packQuiet', true);
+    expect((await anotherTab()).settings.packQuiet).toBe(true);
   });
 });
 

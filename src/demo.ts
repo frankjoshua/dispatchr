@@ -5,7 +5,7 @@ import { parseEvent, type RostrEvent } from './events';
 import type { UsageSource } from './usage';
 
 type DemoSource = RostrSource & UsageSource & ScheduleSource & { me(): Promise<Me> };
-type WorkState = 'working' | 'blocked' | 'done' | 'idle' | 'missing' | 'exited';
+type WorkState = 'working' | 'blocked' | 'done' | 'idle' | 'asleep' | 'missing' | 'exited';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -34,7 +34,7 @@ const cast: readonly (readonly [
   ['orion', 1, 0, 'codex', 'working', 9, 'sable', 'gpt', 'high', ['mr_opened', '12']],
   ['quill', 1, 0, 'claude', 'idle', 48, 'sable', 'sonnet', 'medium'],
   ['tansy', 1, 0, 'pi', 'done', 30, 'sable', 'opus', 'high'],
-  ['nim', 1, 0, 'omp', 'idle', 170, 'sable', 'sol', 'low'],
+  ['nim', 1, 0, 'omp', 'asleep', 170, 'sable', 'sol', 'low'],
   ['kestrel', 1, 1, 'omp', 'working', 28, null, 'sol', 'max', ['mr_review', '14']],
   ['echo', 1, 1, 'claude', 'missing', 15, 'kestrel', 'sonnet', 'medium'],
   ['bench', 1, 1, 'codex', 'working', 2, 'kestrel', 'gpt', 'high'],

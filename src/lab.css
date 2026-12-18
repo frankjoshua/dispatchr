@@ -16,7 +16,6 @@ body[data-theme='lab'] {
   --faint: #93a3b5;
   --pane: #2a6fc4;
   --hover: rgba(26, 127, 208, 0.08);
-  --flash: rgba(26, 127, 208, 0.25);
   --track: rgba(84, 110, 140, 0.14);
   --top-2: #e7eef5;
   --float: rgba(250, 252, 254, 0.95);
@@ -112,7 +111,7 @@ body[data-theme='lab'] .views button[aria-selected='true'] {
 }
 body[data-theme='lab'] .group > h3, body[data-theme='lab'] .team h4, body[data-theme='lab'] .card .title b { font-weight: 600; }
 body[data-theme='lab'] .rail i { box-shadow: 0 2px 0 #0f4f86; }
-body[data-theme='lab'] #feed li, body[data-theme='lab'] .recent li { border-bottom-style: dotted; }
+body[data-theme='lab'] .recent li { border-bottom-style: dotted; }
 body[data-theme='lab'] .ledger-t tr.sel td { background: #dcecfa; }
 body[data-theme='lab'] .rolebar { box-shadow: inset 0 1px 2px rgba(30, 55, 85, 0.3), 0 1px 0 #fff; }
 

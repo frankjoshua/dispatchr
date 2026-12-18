@@ -28,7 +28,7 @@ npm run build:demo       # type-checks, then builds the static demo
   records through the same source interfaces. Neither mode talks to herdr, the agents or Buzz.
 - **What the API lacks goes in [API-GAPS.md](API-GAPS.md)** (what, why, the shape wanted) as a
   proposal for rostr, with the workaround used here until rostr ships it.
-- **Game mechanics are derived, never invented.** Height, light, sleep, badges and the working loop
+- **Game mechanics are derived, never invented.** Height, light, badges and the inbox's sections
   are all computed from rostr's data; nothing is stored elsewhere except the viewer's own settings.
 
 ## How the code is laid out

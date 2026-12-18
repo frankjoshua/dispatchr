@@ -46,8 +46,7 @@
         <label><input type="checkbox" id="opt-show-service"><span>Service marker on plates and list</span></label>
         <label><input type="checkbox" id="opt-dim-quiet"><span>Dim agents that have been quiet longest</span></label>
         <label><input type="checkbox" id="opt-pack-quiet"><span>Pack away agents quiet for over a week</span></label>
-        <label><input type="checkbox" id="opt-hide-sleepers"><span>Hide characters of agents asleep over an hour</span></label>
-        <label><input type="checkbox" id="opt-navigation-attention"><span>Navigation: only agents needing attention</span></label>
+        <label><input type="checkbox" id="opt-hide-sleepers"><span>Hide characters of asleep agents</span></label>
         <button type="button" class="chip wide" id="open-badges">Badges…</button>
         <button type="button" class="chip wide" id="open-model-characters">Model characters…</button>
       </div>
@@ -56,16 +55,10 @@
     <div class="conn" id="conn" role="status"></div>
   </header>
 
-  <aside class="left panel" aria-label="Computers and event log">
-    <button type="button" class="rail" data-fold="left" title="Expand ([)"><b>▸</b><span>COMPUTERS · EVENT LOG</span><i id="unseen"></i></button>
-    <section class="computers">
-      <h2><span>COMPUTERS</span><small id="nodes-count"></small><button type="button" class="fold" data-fold="left" title="Collapse ([)" aria-label="Collapse the computers and event log panel">◂</button></h2>
-      <div id="nodes"></div>
-    </section>
-    <section class="feed">
-      <h2><span>EVENT LOG</span><small>live · /v1/stream</small></h2>
-      <ol id="feed" aria-live="polite"></ol>
-    </section>
+  <aside class="left panel" aria-label="Inbox">
+    <button type="button" class="rail" data-fold="left" title="Expand ([)"><b>▸</b><span>INBOX</span><i title="Waiting on you"></i></button>
+    <h2><span>INBOX</span><small class="inbox-count"></small><button type="button" class="fold" data-fold="left" title="Collapse ([)" aria-label="Collapse the inbox">◂</button></h2>
+    <nav class="inbox-list" aria-label="Agents by what they are doing"></nav>
   </aside>
 
   <main class="map" id="map">
@@ -74,7 +67,6 @@
       <button type="button" id="legend" title="Characters, effort and activity legend" aria-haspopup="dialog" aria-controls="legend-dialog" aria-expanded="false">Legend</button>
     </div>
     <div class="filterbar" id="filterbar" hidden></div>
-    <nav class="loopbar" id="loopbar" aria-label="Working loop" hidden></nav>
   </main>
 
   <aside class="right panel" aria-label="Agents">
@@ -97,10 +89,10 @@
 
   <nav class="tabs" aria-label="Views">
     <button type="button" data-tab="map">◇ Map</button>
+    <button type="button" data-tab="inbox">◉ Inbox</button>
     <button type="button" data-tab="units">☰ Units</button>
     <button type="button" data-tab="spend">$ Spend</button>
     <button type="button" data-tab="upcoming">◷ Upcoming</button>
-    <button type="button" data-tab="feed">≋ Events</button>
   </nav>
 </div>
 <div class="unit-menu" id="unit-menu" role="dialog" aria-label="Agent actions" hidden></div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeAt, ASLEEP_MS, byRecency, foldQuiet, isQuiet, packs, PACK_MS, sleeps, type Item } from './presence';
+import { activeAt, byRecency, foldQuiet, isQuiet, packs, PACK_MS, type Item } from './presence';
 import { DIMMEST } from './recency';
 import type { Team } from './teams';
 import type { Agent } from './types';
@@ -29,19 +29,6 @@ describe('packs', () => {
     expect(packs(agent('old', 'blocked'), last, NOW, false, false)).toBe(false);
     expect(packs(agent('old'), last, NOW, true, false)).toBe(false);
     expect(packs(agent('old'), last, NOW, false, true)).toBe(false);
-  });
-});
-
-describe('sleeps', () => {
-  const last = new Map([['quiet', NOW - ASLEEP_MS - 60_000], ['recent', NOW - ASLEEP_MS + 60_000]]);
-  it('sleeps once idle or done and quiet for over an hour, or never seen', () => {
-    expect(sleeps(agent('quiet', 'done'), last, NOW)).toBe(true);
-    expect(sleeps(agent('quiet', 'idle'), last, NOW)).toBe(true);
-    expect(sleeps(agent('never', 'idle'), last, NOW)).toBe(true);
-    expect(sleeps(agent('recent', 'done'), last, NOW)).toBe(false);
-  });
-  it('never sleeps while working, blocked or in any other state, however quiet', () => {
-    for (const status of ['working', 'blocked', 'missing', 'exited']) expect(sleeps(agent('quiet', status), last, NOW)).toBe(false);
   });
 });
 

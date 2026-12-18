@@ -2,7 +2,7 @@ import { isObj, type Obj } from './data';
 import type { PreferenceDocument, PreferenceSource } from './preference-api';
 
 export const displayDefaults = {
-  mapDetails: false, showService: true, dimQuiet: true, packQuiet: true, hideSleepers: true, navigationAttentionOnly: true,
+  mapDetails: false, showService: true, dimQuiet: true, packQuiet: true, hideSleepers: true,
 };
 
 export function displayChoices(value: unknown): Partial<typeof displayDefaults> {
@@ -18,7 +18,7 @@ export function displayChoices(value: unknown): Partial<typeof displayDefaults> 
 // Only these browser keys are viewer choices. Never upload the rest of localStorage.
 export const preferenceKeys = {
   theme: 'dispatchr.theme', settings: 'dispatchr.settings', filter: 'dispatchr.filter',
-  folded: 'dispatchr.folded', sections: 'dispatchr.sections', loop: 'dispatchr.visits',
+  folded: 'dispatchr.folded', sections: 'dispatchr.sections',
   badges: 'dispatchr.badges', artifactBadge: 'dispatchr.artifacts.badge', scheduleBadge: 'dispatchr.schedules.badge',
   modelCharacters: 'dispatchr.model-characters',
 } as const;
@@ -26,8 +26,8 @@ export type Field = keyof typeof preferenceKeys;
 export const fields = Object.keys(preferenceKeys) as Field[];
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-// Checkboxes and filter facets are independent. Ordered rules and the loop are atomic: combining
-// their arrays could change rule precedence or resurrect dismissed stops.
+// Checkboxes and filter facets are independent. Ordered rules are atomic: combining their arrays could
+// change rule precedence.
 export function mergePreferences(base: Obj, local: Obj, remote: Obj) {
   const value = { ...remote };
   let conflict = false;

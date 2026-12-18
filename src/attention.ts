@@ -1,5 +1,4 @@
-// Needs attention (GLOSSARY): the agents in the working loop waiting on the viewer, which Fast forward
-// (») goes to in turn.
+// Needs attention (GLOSSARY): the agents waiting on the viewer, at the top of the inbox; `>` goes to each in turn.
 
 import type { Badge } from './badges';
 

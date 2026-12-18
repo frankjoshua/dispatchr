@@ -13,9 +13,9 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   
   Each agent's **name plate** under its unit is a dark pill with its **short name** on one line: the
   name without a leading kind of change (`feat-`, `fix-`, `ci-`, `chore-`…) or a tracker ID
-  (`868abcd0j`), cut with `…` if still too long, a copy number (`-2`) kept. The units list and the loop
-  bar use the same short names. The selected agent shows its whole name on its plate and in the units
-  list (the loop bar keeps short names, so it holds still), on the plate
+  (`868abcd0j`), cut with `…` if still too long, a copy number (`-2`) kept. The units list and the
+  inbox use the same short names. The selected agent shows its whole name on its plate and in the units
+  list (the inbox keeps short names, so it holds still), on the plate
   wrapped after dashes, underscores and other non-alphanumeric characters. Plates sit above the
   badges, and where they overlap the more important one is drawn on top (hovered, selected or blocked
   agents, then working, then recent, then the brightest); none is hidden for overlapping. A roof antenna is the agent's
@@ -107,11 +107,11 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   apply any queued live updates. Unchanged rows are not replaced, and interactive row/canvas clicks
   do not select text.
 - **Selected agent.** Tap an agent anywhere and it is selected: its unit, place, name plate or badge on
-  the map, its row in the units list, a search result, an event in the log, a row in Spend or a target
-  in Upcoming, or a step round the working loop. Picking from a list or the log also flies the map
-  there, and the camera keeps the agent in frame as the map changes around it until you move the
-  camera. The selected agent is the same everywhere at once: ringed and lit on the map (an asleep one stays asleep), its row
-  in the units list and its place in the loop bar highlighted (the list scrolls to it), its whole name
+  the map, its row in the units list or the inbox, a search result, a row in Spend or a target in
+  Upcoming. Picking from a list also flies the map there, and the camera keeps the agent in frame as
+  the map changes around it until you move the camera. The selected agent is the same everywhere at
+  once: ringed and lit on the map, its rows in the units list and the inbox highlighted (the lists
+  scroll to it), its whole name
   on its plate and its row, and its name in the URL (`#agent=<name>` selects it on load; its id stands
   in for the name while another agent shares it). Selecting never
   opens the unit card. A tap on open ground, or `Esc` with nothing else open, clears it.
@@ -145,7 +145,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   at that zoom) and the computers' bases allow, with an 8px border; bare ground, island edges and
   computer labels may crop. Small maps can zoom beyond 1.25; a large one can fit below the usual
   furthest zoom, which the wheel and pinch then keep as their limit. Picking a space or team frames
-  its whole area, above the loop bar and the card. Wheel or pinch zooms, drag pans.
+  its whole area, above the card. Wheel or pinch zooms, drag pans.
 - **Search (labelled in the top bar; `/`, `Ctrl+K` or `⌘K`).** The desktop button shows its keyboard
   hint; phones keep the label and a larger touch target. Each shortcut opens and focuses the search
   field; `Ctrl+K` / `⌘K` also work while editing, and keep an already-open query. `/` does not interrupt
@@ -158,35 +158,20 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   search field stays visible; arrow keys choose a result and keep it in view.
   Enter or clicking its name opens its web UI, reusing the shared web tab (or that agent's own tab
   if already open), selects the agent and flies the map to it. The secondary **Select** button selects
-  and flies without opening a tab, menu or info card. Both actions update navigation order and bring
-  back a packed-away agent. Agents with no web UI link show that explicitly; only Select is available.
-- **Working loop (`.` Next, `,` Previous, `>` Fast forward).** Navigation has no agent limit and no
-  visit-history requirement. In **Settings → Navigation: only agents needing attention** (on by
-  default), the bar lists done, blocked and ruled-alarm agents. Turn it off to navigate all agents
-  allowed by the space, service and tag filters. Unvisited, long-quiet and packed-away agents are included;
-  choosing a packed-away agent brings its place back. If none need attention, the bar says so.
-
-  A direct jump from anywhere in dispatchr inserts the target immediately after the current agent,
-  preserving everyone else's relative order: from A in `A B C D`, choosing C gives `A C B D`.
-  Next, Previous and Fast forward traverse the sequence **without reordering**. In attention-only
-  mode they skip ordinary working/idle agents. If the selected agent stops needing attention, steps
-  continue from its place in the underlying sequence rather than restarting at the first agent.
-  A selection alone still does not open a web tab or info card.
-
-  Each chip has a short name above its badges. Swipe the strip horizontally on touch, use a
-  trackpad's horizontal scroll, or roll the mouse wheel over it. The scrollbar is available on
-  desktop. Live updates wait out a press/swipe and preserve the viewed position; they do not snap
-  back to the selected chip. Choosing a different agent reveals it in the strip. Next/Previous
-  controls stay fixed outside the scrolling list.
-
-  **Fast forward** goes round to the next agent that is blocked, has a ruled alarm badge, or has the
-  reported **done** state shown by its check mark, in either mode. Sleep or missing activity history
-  does not suppress it, and navigation never wakes agents. The selected agent is skipped; with no
-  selection it can reach the sole waiting agent. The count, enabled state and tooltip use these same
-  candidates. **×** or middle-click explicitly hides an agent until you visit it again, in either mode.
-  A chip tap or navigation step opens its web link and flies there; badge buttons open what they
-  count instead. Fit frames above the bar. Settings remember the mode, preferred order and
-  dismissals; agents that no longer exist leave the order.
+  and flies without opening a tab, menu or info card. Both bring back a packed-away agent. Agents with
+  no web UI link show that explicitly; only Select is available.
+- **Inbox (left panel; `.` Next, `,` Previous, `>` next waiting).** Laid out like T3 Code's sidebar.
+  Agents **waiting on you** come first, with no header: blocked, done (finished, not yet looked at), or
+  carrying a ruled alarm badge. Below them are three shelves, each with a count and a fold:
+  **Working**; **Snoozed** (rostr reports the agent asleep, or its T3 Code thread is snoozed); and
+  **Settled** (everything else: idle, offline, exited, missing). Working starts open and the other two
+  folded; your choice is remembered. A folded shelf still shows the selected agent. Every section lists
+  the most recent status change first. Each row shows the status icon, short name, a status label
+  where the shelf does not already say it, how long the status has lasted, and the agent's badges.
+  Packed-away agents are listed too. Clicking a row opens the agent's web link in the shared tab
+  (Shift: its own tab) and flies there; badge buttons open what they count instead. `.` and `,` step
+  through the rows as shown; `>` goes to the next agent waiting on you. Live updates wait out a press.
+  The placement comes from rostr's status alone; dispatchr keeps no status of its own.
 - **Spend** lives in the panels, not the skyline. Advisor, subagent and helper usage count toward the
   agent that ran them. Only usage matching the agent and rostr's **current session** counts.
   The saved **resume** reference can be different. Without a current session, dispatchr does not
@@ -214,12 +199,12 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   Blocked, selected and hovered agents stay lit.
 - **Packed away.** After the log loads, agents with no known activity or none for over a week leave
   the map and units list. Working, blocked, selected and alarmed agents stay. Computer and space
-  labels count packed agents; search, Spend and navigation still include them. Picking one brings
+  labels count packed agents; search, Spend and the inbox still include them. Picking one brings
   it back for the visit.
-- **Asleep.** An idle or done agent quiet for over an hour shows only its place: its character, with
-  its status and helpers, has gone home, so the characters on the map are the ones up and about. A
-  name, if it has one showing, stays on the empty spot. Selecting, hovering or finding it does not wake
-  it: only its own activity does (starting work, spending). Blocked agents never sleep.
+- **Asleep.** rostr reports an agent asleep once its session is saved; it wakes on its next prompt.
+  With *Hide characters of asleep agents* on, it shows only its place: its character, with its status
+  and helpers, has gone home. A name, if it has one showing, stays on the empty spot. Agents that are
+  idle or done keep their characters however long they have been quiet.
 - **Helpers.** The subagents and advisors an agent ran this hour or last (rostr's usage by role and
   name) stand around its building or plot, busy while it works and at rest otherwise, up to three,
   busiest first, named once you zoom in or select the agent. The other agent kinds' characters play
@@ -245,7 +230,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   Artifact and schedule changes save independently of token rules.
   Agents in one herdr workspace all carry its tokens: on the map those show once, on the oldest of
   them; each pane's own tokens stay on its agent. `tokens_changed` events update badges at once and
-  show in the event log as quiet lines.
+  show in the card's recent events as quiet lines.
 - **Artifacts.** rostr's agent-owned `{url, metadata}` records appear as a clickable count in the same
   badge stack and units-list badge line. In ⚙ → Badges… → Artifacts, choose its icon, colour, urgency
   (quiet, notice or alarm), icon + text / icon / text, or hide. The default is a notice with its icon and
@@ -289,20 +274,20 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
 - **Filter (funnel beside ⚙)**: choose spaces, AI services (Anthropic,
   OpenAI, Google, …) and agent tags to focus on. Active groups intersect. Whatever does not pass
   acts as if it did not exist: its units, districts and computers leave the map (no empty spaces or
-  islands), and the units list, counts, spend, event log and map effects leave it out too. A pill on the
+  islands), and the units list, inbox, counts, spend and map effects leave it out too. A pill on the
   map says what is filtered, with ✕ to clear it.
 - **Settings (⚙ in the top bar)** shows whether your preferences have synced. In direct mode they
   belong to your rostr account, even with viewer access. Your first connection imports browser
   choices only where rostr has no saved value. The browser caches preferences and pending edits;
   reconnecting or returning to the tab checks for changes. Independent edits merge. If two devices
   change the same choice, the saved value wins and Settings shows a notice. An ordered rule list
-  or working loop is one choice. A document over 64 KiB cannot sync. In the demo and through the
+  is one choice. A document over 64 KiB cannot sync. In the demo and through the
   shared-token dev proxy, preferences stay in the browser.
   Options: the theme; *where agents run, on the map* (off by
   default: each agent's pane or thread under its name plate); *service marker on plates and list* (on
   by default);
   *dim agents that have been quiet longest* (on; see Recency); *pack away agents quiet for
-  over a week* (on; see Packed away); *hide characters of agents asleep over an hour* (on; see
+  over a week* (on; see Packed away); *hide characters of asleep agents* (on; see
   Asleep); *Badges…*, the badge rule editor (see Badges); and *Model characters…* (see Model characters).
 - **Themes.** *Neon city* is the look above.
   *Farm* turns each computer into a grassy farm with a red barn (its hayloft lamp is the heartbeat),
@@ -323,11 +308,11 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   flag and warning light when blocked. A missing agent is an empty chair with a jacket over it. Buzz is
   a desk phone that rings while pending, and live spend flies in as banknotes. Red is kept for blocked:
   neither theme gives a space a red, pink or orange colour.
-- **Folding.** The side panels fold to a thin rail (the ◂/▸ buttons, or `[` and `]`); the event-log
-  rail counts events that arrived while it was folded. The unit card folds to its header (▾), on the
-  phone too, where it is a bottom sheet. The browser remembers what is folded.
-- **Phone.** The map stacks districts down the screen; units, spend, Upcoming and the event log are tabs; the
-  unit card is a bottom sheet. The map pauses its drawing while a tab covers it.
-- **Keyboard.** Besides the shortcuts above, rows in the event log and in Spend take focus and fly to
+- **Folding.** The side panels fold to a thin rail (the ◂/▸ buttons, or `[` and `]`); the inbox's
+  rail counts the agents waiting on you. The unit card folds to its header (▾), on the phone too,
+  where it is a bottom sheet. Settings remember what is folded.
+- **Phone.** The map stacks districts down the screen; the inbox, units, spend and Upcoming are tabs;
+  the unit card is a bottom sheet. The map pauses its drawing while a tab covers it.
+- **Keyboard.** Besides the shortcuts above, inbox rows and rows in Spend take focus and fly to
   their agent on Enter or Space; focus stays where it was when a panel redraws; and while Settings,
   Filter, Badges or Model characters is open, `Esc` closes just that.

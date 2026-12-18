@@ -97,30 +97,31 @@ In short:
 - **The map.** Computers are islands, spaces are districts, teams are fenced blocks around their
   lead, and each agent is a place (a tower, a crop plot, an instrument column, a cubicle) with its
   character. A working agent's place grows the longer its current run goes on and its character
-  carries work to the computer's base; a blocked one waves at you; an idle or finished one that has
-  been quiet for an hour goes home; a missing one leaves a ghost. Recently active agents are bright,
+  carries work to the computer's base; a blocked one waves at you; one rostr reports asleep goes
+  home; a missing one leaves a ghost. Recently active agents are bright,
   the rest dim. Packing hides long-quiet agents from the map and units list, not from search.
 - **Live.** Every rostr event plays on the map as it happens (launches beam in, status changes ring,
-  spend flies into the roof as embers, coins, drops or banknotes) and lands in the event log.
+  spend flies into the roof as embers, coins, drops or banknotes).
 - **Badges.** Where an agent runs reports tokens for it (a merge request's state, a
   task's title); you decide in ⚙ → Badges… which become badges over its place, with what icon, colour
   and urgency. Artifacts an agent published and schedules that target it show as counts you can open.
-- **Selecting and opening.** Tap an agent on the map, in the units list or in the event log to
-  select it. Double-tap on the map or in the units list to open its web terminal or T3 Code thread.
+- **Selecting and opening.** Tap an agent on the map or in the units list to select it. Double-tap
+  on the map or in the units list to open its web terminal or T3 Code thread.
   In search, choose the name to open it or **Select** to stay on the map. **Show info** opens the
   unit card: team, folder, session, model and effort, channels, spend and recent events.
-- **The working loop.** A bar along the bottom lists the agents that need you (done, blocked or
-  carrying an alarm badge), or all of them; step round it and fast-forward to the next one waiting.
-- **Panels.** Computers and the event log on the left; the units list, Spend and Upcoming (rostr's
-  schedule inventory) on the right; tabs on a phone.
+- **Inbox.** The left panel sorts agents the way T3 Code's sidebar does. Agents waiting on you
+  (done, blocked or carrying an alarm badge) come first. Below them are folding Working, Snoozed and
+  Settled shelves. Click a row to open the agent and fly to it.
+- **Panels.** The inbox on the left; the units list, Spend and Upcoming (rostr's schedule inventory)
+  on the right; tabs on a phone.
 - **Themes.** Neon city, Farm, Lab and Cubicles: the same data, drawn by a different painter.
 - **Model characters.** In ⚙ → Model characters…, preview and assign any of eight characters to
   model names or wildcard patterns. Unrecognized models get a consistent character by tier or family.
   Cubicles also shows effort through posture and a desk block.
 - **Service markers.** The letter on a name plate or units-list row identifies the AI service,
   independently of the character. **Filter → Services** and **Spend → By Service** use the same grouping.
-- **Yours.** In direct mode your theme, display options, filters, folds, badge rules, character
-  assignments and working loop follow your rostr identity. The demo and token proxy use browser
+- **Yours.** In direct mode your theme, display options, filters, folds, badge rules and character
+  assignments follow your rostr identity. The demo and token proxy use browser
   storage only. See [Settings](docs/guide.md) for migration and conflict handling.
 
 ### Keys
@@ -128,8 +129,8 @@ In short:
 | Key | Does |
 |---|---|
 | `/`, `Ctrl+K`, `⌘K` | Search agents; Enter opens the highlighted agent's web terminal or thread |
-| `.` `,` | Next and previous agent in the working loop |
-| `>` | Fast forward to the next agent that needs attention |
+| `.` `,` | Next and previous agent in the inbox |
+| `>` | Next agent waiting on you |
 | `F` | Fit the map to the agents |
 | `I` | Show or hide the selected agent's unit card |
 | `[` `]` | Fold the left and right panels |
@@ -140,15 +141,15 @@ In short:
 Data → game rules → engine → presentation and panels. Rules never draw; the engine never fetches.
 
 - **Data:** `src/api.ts` and `src/http.ts` (REST, SSE over fetch) · `src/events.ts` (wire event guards) ·
-  `src/store.ts` (snapshot, event log, live
+  `src/store.ts` (snapshot, event history, live
   stream) · `src/usage.ts` (current-session spend, live deltas) · `src/schedule-store.ts` and
   `src/schedule-types.ts` (schedule inventory) · `src/types.ts`, `src/data.ts` (API shapes and guards) ·
-  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts`, `src/loop-state.ts` (viewer choices) ·
+  `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts` (viewer choices) ·
   `src/preferences.ts`, `src/preference-api.ts`, `src/storage.ts` (sync and local cache).
-- **Game rules** (pure, unit-tested): `src/presence.ts` and `src/recency.ts` (packing, sleep, light,
+- **Game rules** (pure, unit-tested): `src/presence.ts` and `src/recency.ts` (packing, light,
   ordering) · `src/runs.ts` and `src/stack.ts` (a run's working time and the height it gives) ·
-  `src/teams.ts` (team nesting) · `src/badges.ts` (badge rules) · `src/attention.ts` and `src/loop.ts`
-  (who needs you, and stepping round the loop) · `src/nameplate.ts` (short names) · `src/search.ts` ·
+  `src/teams.ts` (team nesting) · `src/badges.ts` (badge rules) · `src/attention.ts` and `src/inbox.ts`
+  (who needs you, and the inbox's sections) · `src/nameplate.ts` (short names) · `src/search.ts` ·
   `src/inference.ts` (model cast and effort tier) · `src/service.ts` (service markers and aliases) ·
   `src/hosts.ts` (host capabilities) · `src/artifacts.ts` · `src/schedule-rules.ts`
   (evidence-aware timing) · `src/presence-state.ts` (applies the rules to the stores for the map and
@@ -162,7 +163,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
   themes) · `src/map.ts` (Neon city) · `src/style.css` (base and shared styles) · `src/icons.ts`
   (badge icons) · `src/format.ts` (colours by meaning, event wording).
 - **Panels:** `src/ui.ts` (top bar, lists, unit menu and card) · `src/dom.ts` (live controls) ·
-  `src/loop-bar.ts` · `src/spend.ts` ·
+  `src/inbox-panel.ts` · `src/spend.ts` ·
   `src/schedule-panel.ts` (Upcoming) · `src/artifact-panel.ts` · `src/badge-editor.ts` ·
   `src/legend.ts` · `src/model-character-editor.ts` · `src/tabs.ts` (shared and own tabs for links).
 - `src/main.ts` plugs in the HTTP adapter or the offline demo source (`src/demo.ts`);

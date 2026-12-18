@@ -55,7 +55,7 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Effort block** — the fixed four-slot indicator beside a cubicle's desk, with one through four
   filled slots for its effort tier. It stays when the character walks away or sleeps. Working
   characters use matching concentration postures; alerts, rest and stopped states keep their own poses.
-- **Short name** — an agent's name as the map, the units list and the loop bar show it: without a
+- **Short name** — an agent's name as the map, the units list and the inbox show it: without a
   leading kind of change (`feat-`, `fix-`…) or a tracker ID, cut with `…` to fit, a copy number (`-2`)
   kept. The selected agent shows its whole name instead, on the map and in the units list.
 - **Name plate** — a pill under the agent's character (or on the empty spot when asleep) with its short
@@ -65,12 +65,13 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 
 ## Agent states
 
-- **Working, blocked, idle, done, missing, offline** — rostr's status. **Blocked** means it needs you.
+- **Working, blocked, idle, asleep, done, missing, offline** — rostr's status. **Blocked** means it
+  needs you.
 - **Recent** — among the most recently active: lit, and for the top eight, name plates on at any zoom.
-- **Asleep** — idle or done and quiet for over an hour: only its place shows, no character. Only its own
-  activity wakes it; selecting or looking at it does not.
+- **Asleep** — rostr saved the session; it wakes on its next prompt. With *Hide characters of asleep
+  agents* on, only its place shows, no character.
 - **Packed away** — off the map and units list, but counted on the computer and space labels.
-  Search, Spend and the working loop can still find it.
+  Search, Spend and the inbox still list it.
 - **Needs you** — blocked: lit and awake whatever else. (An alarm badge calls for attention too, but
   over a quiet place: it does not make the agent look active.)
 
@@ -85,7 +86,7 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   alone and for every iconed badge when zoomed far out, a **marker** (a round disc over the place,
   like a quest marker). Icons are dispatchr's own (`@comment`, `@review`…: names in `badges.ts`, art in
   `icons.ts`) or an emoji.
-- **Urgency** — **alarm** (pulses, never packed away; the agent keeps its own light and sleep),
+- **Urgency** — **alarm** (pulses, never packed away; the agent keeps its own light and status),
   **notice** (shown), **quiet** (only up close or in the card).
 - **Artifact** — an agent-owned `{url, metadata}` pointer stored by rostr, independent of where it runs.
   Its **artifact badge** is a clickable count with the same display and urgency choices as token badges.
@@ -103,8 +104,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Legend** — the illustrated key beside Fit on the map: the current theme's characters, effort
   postures and blocks, activity states and other marks. Opens without changing selection.
 - **Selected agent** — the one agent last picked anywhere (its unit, place, name plate or badge, a list
-  row, a search result, an event, a loop step), shown as selected everywhere at once: ringed and lit on
-  the map, highlighted in the units list and the loop bar, its whole name on the map and in the list, in the URL as
+  or inbox row, a search result), shown as selected everywhere at once: ringed and lit on the map,
+  highlighted in the units list and the inbox, its whole name on the map and in the list, in the URL as
   `#agent=<name>` (its id while another agent shares the name). Selecting never opens the card.
 - **Unit menu** — what a tap on a character, its place or its name plate opens, beside it (the agent is selected too): Show
   info, artifacts, Upcoming and agent links.
@@ -113,18 +114,15 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
 - **Shared tab** — the browser tab each kind of link reuses (**Open**). **Own tab** — a tab for
   one agent and one kind of link (**New tab**, or Shift + double-tap for its web link). While open,
   it takes precedence over the shared tab. Artifacts get own tabs by agent and URL.
-- **Working loop** — the unlimited sequence of agents allowed by the space, service and tag filters. By default
-  its **loop bar** shows only agents that need attention; Settings can switch it to all agents.
-  There is no visit-history requirement. A direct jump puts its target after the current agent;
-  Next, Previous and Fast forward preserve that order while traversing eligible stops. The strip
-  scrolls by touch, trackpad or mouse wheel. **×** or middle-click hides a stop until revisited.
-  Mode, order and dismissals survive page reloads.
-- **Needs attention** — blocked, carrying a ruled alarm badge, or reported done, even if its character
-  is asleep. Fast forward uses these same visible status facts within the working loop, skips the
-  actual selected agent, and does not wake agents or change their status.
+- **Inbox** — the left panel, after T3 Code's sidebar: agents **waiting on you** first, then the
+  **Working**, **Snoozed** (asleep, or a snoozed T3 Code thread) and **Settled** (everything else)
+  **shelves**, each folding. Every section lists the most recent status change first. A row opens
+  the agent and flies there; `.` and `,` step through the rows, `>` goes to the next waiting agent.
+- **Needs attention** — blocked, carrying a ruled alarm badge, or reported done: the agents waiting on
+  you at the top of the inbox. A working agent stays in Working.
 - **Unit card** — the selected agent's details (**Show info** or `I`): team, folder, host, status,
   model, effort, channels, tokens, artifacts, schedules, spend and events.
-- **Panels** — **Computers** and the **event log** (left), the **units** list, **Spend** and **Upcoming**
+- **Panels** — the **inbox** (left), the **units** list, **Spend** and **Upcoming**
   (right); on a phone, tabs. The **units list** shows the agents on the map, most recently active
   first (spaces, teams and agents alike), dimmed like the map; its sections fold, each folds its
   **quiet** agents (at the map's dimmest) by default, and its headers and rows navigate the map.
@@ -140,8 +138,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   city is drawn by the engine itself.
 - **Sprite** — a piece of art (`public/art/`); **shade** is a darkened copy for quiet agents.
 - **Game rules** — pure, unit-tested functions over rostr's data: recency (`recency.ts`), runs and the
-  stack (`runs.ts`, `stack.ts`), packing, sleep and ordering (`presence.ts`), teams (`teams.ts`),
-  badges, attention and the working loop. `presence-state.ts` connects those rules to data and
+  stack (`runs.ts`, `stack.ts`), packing and ordering (`presence.ts`), teams (`teams.ts`),
+  badges, attention and the inbox (`inbox.ts`). `presence-state.ts` connects those rules to data and
   preferences for the map and panels.
 
 ## Per theme

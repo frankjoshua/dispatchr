@@ -15,7 +15,6 @@ body[data-theme='farm'] {
   --faint: #a08562;
   --pane: #2f6db5;
   --hover: rgba(60, 154, 43, 0.1);
-  --flash: rgba(60, 154, 43, 0.3);
   --track: rgba(139, 94, 52, 0.15);
   --top-2: #f3dfae;
   --float: rgba(255, 246, 222, 0.94);
@@ -112,7 +111,7 @@ body[data-theme='farm'] .views button[aria-selected='true'] {
   color: #2f6b1b; text-shadow: none; background: linear-gradient(180deg, #fffdf2, #f3e2b4); box-shadow: inset 0 1px 0 #fff, 0 2px 0 #2f6118;
 }
 body[data-theme='farm'] .rail i { box-shadow: 0 2px 0 #2f6118; }
-body[data-theme='farm'] #feed li, body[data-theme='farm'] .recent li { border-bottom-style: dashed; }
+body[data-theme='farm'] .recent li { border-bottom-style: dashed; }
 body[data-theme='farm'] .ledger-t tr.sel td { background: #dcefc0; }
 body[data-theme='farm'] .rolebar { box-shadow: inset 0 1px 2px rgba(90, 58, 28, 0.35), 0 1px 0 #fff; }
 

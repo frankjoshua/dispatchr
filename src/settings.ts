@@ -10,9 +10,8 @@ export interface Settings {
   dimQuiet: boolean;
   /** Pack long-quiet agents off the map and units list; search still finds them. */
   packQuiet: boolean;
+  /** Hide the characters of agents rostr reports asleep; their places stay. */
   hideSleepers: boolean;
-  /** Restrict navigation to done, blocked and ruled-alarm agents; never to recent visits. */
-  navigationAttentionOnly: boolean;
 }
 
 const KEY = preferenceKeys.settings;

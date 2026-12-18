@@ -27,14 +27,14 @@ export interface Palette {
   map: { text: string; textDim: string; stroke: string; chipBg: string; pane: string; buzz: string; money: string; selected: string };
 }
 
-// Agent, computer and channel states use the same semantic colors as the event log.
+// Agent, computer and channel states use the same semantic colors as events.
 function palette({ working, idle, blocked, ...colors }: Pick<Palette, 'kinds' | 'otherKind' | 'spaces' | 'roles' | 'ev' | 'map'> & {
   working: string; idle: string; blocked: string;
 }): Palette {
   const { good, bad, stale, warn, muted } = colors.ev;
   return {
     ...colors,
-    status: { working, idle, blocked, done: good, unknown: muted, missing: bad, exited: warn, node_offline: bad, disabled: muted, retired: muted },
+    status: { working, idle, asleep: muted, blocked, done: good, unknown: muted, missing: bad, exited: warn, node_offline: bad, disabled: muted, retired: muted },
     statusOther: muted,
     nodeState: { online: good, stale, offline: bad },
     channel: { ok: good, attached: good, pending: stale, detached: warn, failed: bad, gone: muted, unknown: muted },
@@ -59,7 +59,7 @@ const NEON = palette({
   map: { text: '#e6f2ff', textDim: '#8a97a8', stroke: 'rgba(2,5,10,.85)', chipBg: 'rgba(6,12,22,.85)', pane: '#7aa8ff', buzz: '#4dffd2', money: '#e8d9a8', selected: '#4dff9a' },
 });
 
-const FARM= palette({
+const FARM = palette({
   kinds: {
     claude: { c: '#e0702a', l: '#f6a86b', d: '#9c4310' },
     codex: { c: '#3f9b3a', l: '#7dcc6d', d: '#24661f' },
@@ -77,7 +77,7 @@ const FARM= palette({
   map: { text: '#fffbea', textDim: '#e9dfc4', stroke: 'rgba(58,34,12,.88)', chipBg: 'rgba(255,248,225,.95)', pane: '#2f6db5', buzz: '#00796b', money: '#ffd34d', selected: '#fff36b' },
 });
 
-const LAB= palette({
+const LAB = palette({
   kinds: {
     claude: { c: '#e0702a', l: '#f6a86b', d: '#9c4310' },
     codex: { c: '#2f9a45', l: '#74cc7f', d: '#1c6a2c' },
@@ -96,7 +96,7 @@ const LAB= palette({
   map: { text: '#ffffff', textDim: '#e8f0f8', stroke: 'rgba(18,40,66,.88)', chipBg: 'rgba(255,255,255,.95)', pane: '#2a6fc4', buzz: '#00838f', money: '#ffd34d', selected: '#22d3ee' },
 });
 
-const CUBICLES= palette({
+const CUBICLES = palette({
   kinds: {
     claude: { c: '#df7a2c', l: '#f4ad72', d: '#9a4a12' },
     codex: { c: '#2e9a48', l: '#74c987', d: '#1d6630' },

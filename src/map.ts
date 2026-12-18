@@ -5,7 +5,6 @@ import { runsIn } from './hosts';
 import { painterFor, type Paint } from './painters';
 import { pal, theme } from './theme';
 import { presence } from './presence-state';
-import { sleeps } from './presence';
 import { boxOutline, hits, type Pt as P } from './shapes';
 import { drawDeck, hash, SLAB } from './drawing';
 import { fitView, type Extent } from './framing';
@@ -1485,7 +1484,7 @@ export function createMap(host: HTMLElement, onTap: (id: string | null, at: MapT
 
   let litAt = -Infinity;
   function asleep(s: Slot): boolean {
-    return settings.hideSleepers && sleeps(s.agent, store.lastActive, Date.now());
+    return settings.hideSleepers && s.agent.status === 'asleep';
   }
 
   function updateLit() {

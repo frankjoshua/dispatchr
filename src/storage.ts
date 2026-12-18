@@ -2,7 +2,6 @@ import { isObj, strings, type Obj } from './data';
 import { parseRules } from './badges';
 import { parseCharacterRules } from './inference';
 import type { PreferenceSource } from './preference-api';
-import { savedLoop } from './loop';
 import { displayChoices, fields, preferenceKeys, PreferenceSync, type Field, type PreferenceCache, type SyncState } from './preferences';
 
 const fieldOf = new Map<string, Field>(fields.map((field) => [preferenceKeys[field], field]));
@@ -85,9 +84,6 @@ export function migratedValue(): Obj {
       case 'sections':
       case 'folded':
         if (Array.isArray(entry)) value[field] = strings(entry);
-        break;
-      case 'loop':
-        if (Array.isArray(entry) || isObj(entry)) value.loop = savedLoop(entry);
         break;
       case 'badges': {
         const rules = parseRules(entry);
