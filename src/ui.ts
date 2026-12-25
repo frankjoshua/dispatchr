@@ -35,6 +35,8 @@ import type { RostrEvent } from './events';
 import { usage } from './usage';
 import { currentScheduleCounts, schedules } from './schedule-store';
 import { mountUpcoming } from './schedule-panel';
+import { limits } from './limits-store';
+import { limitsHtml } from './limits-panel';
 import { mountInbox } from './inbox-panel';
 import { mountLegend } from './legend';
 import { searchAgents } from './search';
@@ -61,7 +63,7 @@ function observationSource(value: InferenceModel | InferenceEffort | null | unde
 
 export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<Pick<typeof api, 'preferences'>>) {
   const stats = $('#stats'), conn = $('#conn');
-  const roster = $('#roster'), unitsCount = $('#units-count'), card = $('#card'), ledgerEl = $('#ledger');
+  const roster = $('#roster'), unitsCount = $('#units-count'), card = $('#card'), ledgerEl = $('#ledger'), limitsEl = $('#limits');
   const badgesDialog = $('#badges-dialog');
   const counter = mountCounter($('#spend'));
   const upcoming = mountUpcoming($('#upcoming'), (id) => flyTo(id));
@@ -629,6 +631,11 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     });
   }
 
+  function renderLimits() {
+    if (document.body.dataset.view !== 'limits') return;
+    draw(limitsEl, limitsHtml(limits));
+  }
+
   rowsFlyTo(ledgerEl, 'tr[data-id]', (row) => row.dataset.id);
 
   // ─── phone tabs
@@ -640,7 +647,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
       b.classList.toggle('on', b.dataset.tab === tab);
       b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false');
     }
-    if (tab === 'units' || tab === 'spend' || tab === 'upcoming') setView(tab);
+    if (tab === 'units' || tab === 'spend' || tab === 'upcoming' || tab === 'limits') setView(tab);
     // The selected agent's row, scrolled to while the list was hidden, is brought into view now.
     if (tab === 'units') roster.querySelector('.unit.sel')?.scrollIntoView({ block: 'nearest' });
   }
@@ -649,7 +656,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     setTab(b.dataset.tab ?? 'map');
   });
 
-  // The right panel shows units, session usage or the schedule inventory.
+  // The right panel shows units, session usage, the schedule inventory or subscription limits.
   const viewTabs = [...document.querySelectorAll<HTMLButtonElement>('.views button[role="tab"]')];
   function setView(view: string) {
     document.body.dataset.view = view;
@@ -660,6 +667,7 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     }
     renderLedger();
     renderUpcoming();
+    renderLimits();
   }
   for (const b of viewTabs) b.addEventListener('click', () => {
     if (b.dataset.view === 'upcoming') upcoming.setAgent(null);
@@ -1036,6 +1044,9 @@ export function mountUi(map: MapView, source: Pick<typeof api, 'me'> & Partial<P
     renderUpcoming();
     if (!menu.hidden) renderMenu();
   });
+
+  limits.onChange(renderLimits);
+  setInterval(renderLimits, 30_000); // countdowns and pace move without new data
 
   setInterval(() => {
     const now = Date.now();

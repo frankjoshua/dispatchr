@@ -1,4 +1,6 @@
 import { isObj } from './data';
+import { parseAccount } from './limits';
+import type { LimitsSnapshot } from './limits-store';
 import type { ScheduleSnapshot } from './schedule-store';
 import type { Schedule } from './schedule-types';
 import type { StreamItem } from './store';
@@ -19,6 +21,13 @@ async function events(before?: number): Promise<EventPage> {
   return { next: page.next, prev: page.prev, events: page.events.map(parseEvent).filter((e) => e !== null) };
 }
 
+/** An inventory an older rostr lacks (404) or this viewer may not read (403) is a state, not a failure. */
+function inventoryState(err: unknown): { state: 'unavailable' | 'forbidden' } {
+  if (err instanceof ApiError && err.status === 404) return { state: 'unavailable' };
+  if (err instanceof ApiError && err.status === 403) return { state: 'forbidden' };
+  throw err;
+}
+
 export const api = {
   nodes: () => get<{ nodes: RNode[] }>('/v1/nodes').then((r) => r.nodes),
   agents: () => get<{ agents: Agent[] }>('/v1/agents').then((r) => r.agents),
@@ -26,11 +35,11 @@ export const api = {
   schedules: (): Promise<ScheduleSnapshot> =>
     get<{ schedules: Schedule[] }>('/v1/schedules')
       .then((r): ScheduleSnapshot => ({ state: 'ready', schedules: r.schedules }))
-      .catch((err: unknown): ScheduleSnapshot => {
-        if (err instanceof ApiError && err.status === 404) return { state: 'unavailable' };
-        if (err instanceof ApiError && err.status === 403) return { state: 'forbidden' };
-        throw err;
-      }),
+      .catch(inventoryState),
+  limits: (): Promise<LimitsSnapshot> =>
+    get<{ accounts: unknown[] }>('/v1/limits')
+      .then((r): LimitsSnapshot => ({ state: 'ready', accounts: r.accounts.map(parseAccount).filter((a) => a !== null) }))
+      .catch(inventoryState),
   me: () => get<Me>('/v1/me'),
   // Only the development server without a direct API origin uses the shared token proxy.
   preferences: import.meta.env.DEV && !BASE ? undefined : preferenceApi,

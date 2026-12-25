@@ -112,8 +112,8 @@ In short:
 - **Inbox.** The left panel sorts agents the way T3 Code's sidebar does. Agents waiting on you
   (done, blocked or carrying an alarm badge) come first. Below them are folding Working, Snoozed and
   Settled shelves. Click a row to open the agent and fly to it.
-- **Panels.** The inbox on the left; the units list, Spend and Upcoming (rostr's schedule inventory)
-  on the right; tabs on a phone.
+- **Panels.** The inbox on the left; the units list, Spend, Upcoming (rostr's schedule inventory)
+  and Limits (how much of each AI subscription is used, and when it resets) on the right; tabs on a phone.
 - **Themes.** Neon city, Farm, Lab and Cubicles: the same data, drawn by a different painter.
 - **Model characters.** In ⚙ → Model characters…, preview and assign any of eight characters to
   model names or wildcard patterns. Unrecognized models get a consistent character by tier or family.
@@ -143,7 +143,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 - **Data:** `src/api.ts` and `src/http.ts` (REST, SSE over fetch) · `src/events.ts` (wire event guards) ·
   `src/store.ts` (snapshot, event history, live
   stream) · `src/usage.ts` (current-session spend, live deltas) · `src/schedule-store.ts` and
-  `src/schedule-types.ts` (schedule inventory) · `src/types.ts`, `src/data.ts` (API shapes and guards) ·
+  `src/schedule-types.ts` (schedule inventory) · `src/limits-store.ts` · `src/types.ts`, `src/data.ts` (API shapes and guards) ·
   `src/settings.ts`, `src/character-settings.ts`, `src/filter.ts` (viewer choices) ·
   `src/preferences.ts`, `src/preference-api.ts`, `src/storage.ts` (sync and local cache).
 - **Game rules** (pure, unit-tested): `src/presence.ts` and `src/recency.ts` (packing, light,
@@ -152,7 +152,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
   (who needs you, and the inbox's sections) · `src/nameplate.ts` (short names) · `src/search.ts` ·
   `src/inference.ts` (model cast and effort tier) · `src/service.ts` (service markers and aliases) ·
   `src/hosts.ts` (host capabilities) · `src/artifacts.ts` · `src/schedule-rules.ts`
-  (evidence-aware timing) · `src/presence-state.ts` (applies the rules to the stores for the map and
+  (evidence-aware timing) · `src/limits.ts` (pace and time left) · `src/presence-state.ts` (applies the rules to the stores for the map and
   panels).
 - **Engine:** `src/map.ts` (canvas renderer, camera, input, event effects) · `src/world.ts` (where
   islands, districts and places go) · `src/effects.ts` (bounded effect queues) · `src/framing.ts`
@@ -164,7 +164,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
   (badge icons) · `src/format.ts` (colours by meaning, event wording).
 - **Panels:** `src/ui.ts` (top bar, lists, unit menu and card) · `src/dom.ts` (live controls) ·
   `src/inbox-panel.ts` · `src/spend.ts` ·
-  `src/schedule-panel.ts` (Upcoming) · `src/artifact-panel.ts` · `src/badge-editor.ts` ·
+  `src/schedule-panel.ts` (Upcoming) · `src/limits-panel.ts` · `src/artifact-panel.ts` · `src/badge-editor.ts` ·
   `src/legend.ts` · `src/model-character-editor.ts` · `src/tabs.ts` (shared and own tabs for links).
 - `src/main.ts` plugs in the HTTP adapter or the offline demo source (`src/demo.ts`);
   `vite.config.ts` is the dev proxy; `deploy/` the container.
@@ -172,7 +172,7 @@ Data → game rules → engine → presentation and panels. Rules never draw; th
 ## Contract with rostr
 
 - API: rostr's `openapi.yaml` (also served by every rostr server at `GET /openapi.yaml`). dispatchr
-  reads `/v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/events`, `/v1/usage`, `/v1/schedules`
+  reads `/v1/me`, `/v1/nodes`, `/v1/agents`, `/v1/spaces`, `/v1/events`, `/v1/usage`, `/v1/schedules`, `/v1/limits`
   and `/v1/stream`. It uses `GET` and `PUT /v1/me/preferences/dispatchr` for personal settings.
   Use rostr `0bf41df` or newer; see [API-GAPS.md](API-GAPS.md).
 - Auth: the viewer's own Tailscale identity at rostr's tailnet address (direct mode), or a bearer

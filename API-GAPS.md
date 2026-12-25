@@ -11,6 +11,8 @@ Closed numbers are not reused:
 - **4, 5:** non-buffered SSE and event payloads discriminated by `type`.
 - **6, 11:** `AgentView.current_session` for billing and cursor-paged usage, including large single hours.
 - **7:** revisioned personal settings at `GET` and `PUT /v1/me/preferences/dispatchr`.
+- **12:** subscription limits per provider account at `GET /v1/limits`. Older servers answer 404 and the
+  Limits panel says so.
 
 For a new gap, describe what the viewer needs, why the current API cannot provide it, and the
 proposed API shape. Resolve it in rostr rather than reaching into a host or database.

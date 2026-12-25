@@ -96,6 +96,9 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   Its **clock badge** counts visible associations for that agent, including paused schedules, and has
   the same configurable urgency and display choices as an artifact badge: quiet shows only up close.
   **Upcoming** is the chronological view; stale or missing evidence leaves its next run unconfirmed.
+- **Limits** — each AI subscription signed in on a computer you have access to: its **windows** (a 5-hour
+  or 7-day allowance), how much is used and when each resets. **Pace** compares use with the time gone:
+  **ahead** uses it up early, **under** leaves room. The line on a bar marks even use.
 
 ## Around the map
 
@@ -122,7 +125,7 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   you at the top of the inbox. A working agent stays in Working.
 - **Unit card** — the selected agent's details (**Show info** or `I`): team, folder, host, status,
   model, effort, channels, tokens, artifacts, schedules, spend and events.
-- **Panels** — the **inbox** (left), the **units** list, **Spend** and **Upcoming**
+- **Panels** — the **inbox** (left), the **units** list, **Spend**, **Upcoming** and **Limits**
   (right); on a phone, tabs. The **units list** shows the agents on the map, most recently active
   first (spaces, teams and agents alike), dimmed like the map; its sections fold, each folds its
   **quiet** agents (at the map's dimmest) by default, and its headers and rows navigate the map.

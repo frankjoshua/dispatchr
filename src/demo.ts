@@ -1,10 +1,12 @@
+import type { LimitAccount } from './limits';
+import type { LimitsSource } from './limits-store';
 import type { ScheduleSource } from './schedule-store';
 import type { RostrSource, StreamItem } from './store';
 import type { Agent, Me, RNode, Space, TokenCounts, UsageFrame, UsageRow } from './types';
 import { parseEvent, type RostrEvent } from './events';
 import type { UsageSource } from './usage';
 
-type DemoSource = RostrSource & UsageSource & ScheduleSource & { me(): Promise<Me> };
+type DemoSource = RostrSource & UsageSource & ScheduleSource & LimitsSource & { me(): Promise<Me> };
 type WorkState = 'working' | 'blocked' | 'done' | 'idle' | 'asleep' | 'missing' | 'exited';
 
 const MINUTE = 60_000;
@@ -49,6 +51,21 @@ const seedTokens: TokenCounts = { input: 40_000, output: 9_000, cache_read: 600_
 const tickTokens: TokenCounts = { input: 1_200, output: 240, cache_read: 6_000, cache_write: 100, reasoning: 80 };
 const counters = ['input', 'output', 'cache_read', 'cache_write', 'reasoning'] as const;
 const dimensions = { agent: 'agent_id', session: 'session', hour: 'hour', role: 'role', name: 'name', model: 'model' } as const;
+
+function demoLimits(now: number): LimitAccount[] {
+  const day = 24 * HOUR;
+  const account = { observed_at: iso(now - 2 * MINUTE), nodes: [{ id: 'workstation', name: 'workstation' }] };
+  return [
+    { ...account, id: 'claude', provider: 'anthropic', label: 's…@example.com', plan: 'Max 20x', state: 'ok', resets_available: 2, windows: [
+      { id: '5h', label: '5 hour', tier: null, used_percent: 72, duration_ms: 5 * HOUR, resets_at: iso(now + 2.2 * HOUR) },
+      { id: '7d', label: '7 day', tier: null, used_percent: 31, duration_ms: 7 * day, resets_at: iso(now + 3.4 * day) },
+    ] },
+    { ...account, id: 'gemini', provider: 'google-ai-ultra', label: 's…@example.com', plan: null, state: 'signed_out', resets_available: null, windows: [] },
+    { ...account, id: 'codex', provider: 'openai-codex', label: 'd…@example.com', plan: 'Pro', state: 'ok', resets_available: null, windows: [
+      { id: '7d', label: '7 day', tier: null, used_percent: 100, duration_ms: 7 * day, resets_at: iso(now + 1.3 * day) },
+    ] },
+  ];
+}
 
 export function createDemoSource() {
   const now = Date.now();
@@ -141,6 +158,7 @@ export function createDemoSource() {
     async agents() { return Array.from(agents.values(), (a) => ({ ...a })); },
     async me() { return { principal: { id: 'demo', name: 'Demo visitor', type: 'person' }, tailscale_login: null }; },
     async schedules() { return { state: 'ready', schedules: [] }; },
+    async limits() { return { state: 'ready', accounts: demoLimits(Date.now()) }; },
     async events(before?: number) {
       const events = history.filter((e) => before === undefined || e.seq < before).reverse();
       return { events, next: events[0]?.seq ?? 0, prev: null };

@@ -243,6 +243,12 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   tap or its close button dismisses it. Changes update the count and open chooser through
   `agent_changed`. Lists remain separate for agents sharing a workspace. dispatchr neither fetches
   nor embeds content; only absolute http(s) URLs are opened, and their targets decide access.
+- **Limits.** The right-panel and phone tab shows each AI subscription rostr reports, by provider: plan,
+  masked account, and a bar per window with the share used, the time it resets and the share of time
+  left. The line on the bar is where even use would be; amber is ahead of it, red has run out. Saved
+  resets, signed-out accounts and the age of each reading show too. A reading over 30 minutes old makes
+  no claim about pace. Limits come from computers you own or have a grant on, and only from those
+  set up to read them.
 - **Upcoming.** The right-panel and phone tab lists rostr's independent, space-owned schedule inventory,
   ordered across agents by reported next-run time (unknown times last). Each entry shows its name,
   purpose, exact viewer-local time and countdown, visible target agents, and definition source/location.
@@ -311,7 +317,7 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
 - **Folding.** The side panels fold to a thin rail (the ◂/▸ buttons, or `[` and `]`); the inbox's
   rail counts the agents waiting on you. The unit card folds to its header (▾), on the phone too,
   where it is a bottom sheet. Settings remember what is folded.
-- **Phone.** The map stacks districts down the screen; the inbox, units, spend and Upcoming are tabs;
+- **Phone.** The map stacks districts down the screen; the inbox, units, spend, Upcoming and Limits are tabs;
   the unit card is a bottom sheet. The map pauses its drawing while a tab covers it.
 - **Keyboard.** Besides the shortcuts above, inbox rows and rows in Spend take focus and fly to
   their agent on Enter or Space; focus stays where it was when a panel redraws; and while Settings,

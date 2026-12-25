@@ -70,29 +70,32 @@
   </main>
 
   <aside class="right panel" aria-label="Agents">
-    <button type="button" class="rail" data-fold="right" title="Expand (])"><b>◂</b><span>UNITS · SPEND · UPCOMING</span></button>
+    <button type="button" class="rail" data-fold="right" title="Expand (])"><b>◂</b><span>UNITS · SPEND · UPCOMING · LIMITS</span></button>
     <h2>
       <span class="views" role="tablist" aria-label="Right panel views">
         <button type="button" role="tab" id="tab-units" data-view="units" aria-selected="true" aria-controls="roster" tabindex="0">UNITS</button>
         <button type="button" role="tab" id="tab-spend" data-view="spend" aria-selected="false" aria-controls="ledger" tabindex="-1">SPEND</button>
         <button type="button" role="tab" id="tab-upcoming" data-view="upcoming" aria-selected="false" aria-controls="upcoming" tabindex="-1">UPCOMING</button>
+        <button type="button" role="tab" id="tab-limits" data-view="limits" aria-selected="false" aria-controls="limits" tabindex="-1">LIMITS</button>
       </span>
-      <small id="units-count"></small>
       <button type="button" class="fold" data-fold="right" title="Collapse (])" aria-label="Collapse the units panel">▸</button>
     </h2>
+    <p id="units-count"></p>
     <div id="roster" role="tabpanel" aria-labelledby="tab-units"></div>
     <div id="ledger" role="tabpanel" aria-labelledby="tab-spend"></div>
     <div id="upcoming" role="tabpanel" aria-labelledby="tab-upcoming"></div>
+    <div id="limits" role="tabpanel" aria-labelledby="tab-limits"></div>
   </aside>
 
   <section class="card panel" id="card" aria-label="Selected agent"></section>
 
   <nav class="tabs" aria-label="Views">
-    <button type="button" data-tab="map">◇ Map</button>
-    <button type="button" data-tab="inbox">◉ Inbox</button>
-    <button type="button" data-tab="units">☰ Units</button>
-    <button type="button" data-tab="spend">$ Spend</button>
-    <button type="button" data-tab="upcoming">◷ Upcoming</button>
+    <button type="button" data-tab="map"><i aria-hidden="true">◇</i>Map</button>
+    <button type="button" data-tab="inbox"><i aria-hidden="true">◉</i>Inbox</button>
+    <button type="button" data-tab="units"><i aria-hidden="true">☰</i>Units</button>
+    <button type="button" data-tab="spend"><i aria-hidden="true">$</i>Spend</button>
+    <button type="button" data-tab="upcoming"><i aria-hidden="true">◷</i>Upcoming</button>
+    <button type="button" data-tab="limits"><i aria-hidden="true">◔</i>Limits</button>
   </nav>
 </div>
 <div class="unit-menu" id="unit-menu" role="dialog" aria-label="Agent actions" hidden></div>

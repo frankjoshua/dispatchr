@@ -18,13 +18,14 @@ import { store } from './store';
 import { mountUi } from './ui';
 import { usage } from './usage';
 import { schedules } from './schedule-store';
+import { limits } from './limits-store';
 
 function fallbackMap(host: HTMLElement, err: unknown): MapView {
   console.error('map failed to start', err);
   const note = document.createElement('p');
   note.className = 'empty';
   note.setAttribute('role', 'alert');
-  note.textContent = 'The map could not start in this browser. The inbox, Units, Spend and Upcoming remain available.';
+  note.textContent = 'The map could not start in this browser. The inbox, Units, Spend, Upcoming and Limits remain available.';
   host.append(note);
   const noop = () => {};
   return { refresh: noop, select: noop, focus: noop, focusSpace: noop, fit: noop, setInset: noop, setCovered: noop, event: noop, usage: noop };
@@ -51,3 +52,4 @@ ui = mountUi(map, source);
 usage.start(source);
 store.start(source);
 schedules.start(source);
+limits.start(source);
