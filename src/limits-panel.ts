@@ -11,6 +11,9 @@ const PACE: Record<Pace, { label: string; icon: string; title: string }> = {
   under: { label: 'Under pace', icon: '▼', title: 'Used slower than the window is passing: there is room to spare' },
 };
 
+/** Subscriptions people know by the tool's name, not by the company whose models it runs. */
+const NAMES: Record<string, string> = { 'google-antigravity': 'Antigravity' };
+
 function resetTime(iso: string, now: number): string {
   const at = new Date(iso);
   const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -46,19 +49,20 @@ function windowHtml(w: LimitWindow, stale: boolean, now: number): string {
 
 function accountHtml(a: LimitAccount, now: number): string {
   const service = serviceById(a.provider);
+  const provider = NAMES[a.provider] ?? service.label;
   const stale = isStale(a, now);
   const age = ago(a.observed_at, now);
   const where = a.nodes.map((n) => n.name).join(', ');
   let body: string;
   if (a.state === 'signed_out') body = `<p class="lim-note">Signed out. Sign in again${where ? ` on ${esc(where)}` : ''} to see its limits.</p>`;
-  else if (a.state === 'unavailable') body = `<p class="lim-note">${esc(service.label)} did not return this account's limits.</p>`;
+  else if (a.state === 'unavailable') body = `<p class="lim-note">${esc(provider)} did not return this account's limits.</p>`;
   else if (!a.windows.length) body = '<p class="lim-note">No limits reported for this account.</p>';
   else body = `<ul>${a.windows.map((w) => windowHtml(w, stale, now)).join('')}</ul>`;
   const resets = a.resets_available ? `<span class="lim-resets">↻ ${a.resets_available} saved reset${a.resets_available === 1 ? '' : 's'}</span>` : '';
   return `<section class="lim-acct" style="--k:${service.color}">
     <header>
       <span class="lim-tile" aria-hidden="true">${esc(service.glyph)}</span>
-      <div><h3>${esc(service.label)}${a.plan ? ` <small>${esc(a.plan.replace(/^[a-z]/, (c) => c.toUpperCase()))}</small>` : ''}</h3>${a.label ? `<p>${esc(a.label)}</p>` : ''}</div>
+      <div><h3>${esc(provider)}${a.plan ? ` <small>${esc(a.plan.replace(/^[a-z]/, (c) => c.toUpperCase()))}</small>` : ''}</h3>${a.label ? `<p>${esc(a.label)}</p>` : ''}</div>
     </header>
     ${body}
     <footer>${resets}<span${stale ? ' class="stale"' : ''} title="${esc(where ? `Read on ${where}` : '')}">Checked ${age === 'now' ? 'just now' : `${age} ago`}</span></footer>

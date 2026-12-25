@@ -60,7 +60,7 @@ function demoLimits(now: number): LimitAccount[] {
       { id: '5h', label: '5 hour', tier: null, used_percent: 72, duration_ms: 5 * HOUR, resets_at: iso(now + 2.2 * HOUR) },
       { id: '7d', label: '7 day', tier: null, used_percent: 31, duration_ms: 7 * day, resets_at: iso(now + 3.4 * day) },
     ] },
-    { ...account, id: 'gemini', provider: 'google-ai-ultra', label: 's…@example.com', plan: null, state: 'signed_out', resets_available: null, windows: [] },
+    { ...account, id: 'gemini', provider: 'google-antigravity', label: 's…@example.com', plan: null, state: 'signed_out', resets_available: null, windows: [] },
     { ...account, id: 'codex', provider: 'openai-codex', label: 'd…@example.com', plan: 'Pro', state: 'ok', resets_available: null, windows: [
       { id: '7d', label: '7 day', tier: null, used_percent: 100, duration_ms: 7 * day, resets_at: iso(now + 1.3 * day) },
     ] },
