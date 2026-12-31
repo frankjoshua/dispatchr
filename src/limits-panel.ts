@@ -1,14 +1,16 @@
-// The Limits panel: how much of each AI subscription is used, and when it comes back.
+// The Limits panel: how much of each AI subscription is left, and when it comes back.
 
 import { ago, esc } from './format';
-import { countdown, isStale, readWindow, type LimitAccount, type LimitWindow, type Pace } from './limits';
+import { countdown, isStale, percentLeft, readWindow, type LimitAccount, type LimitWindow, type Pace } from './limits';
 import type { Limits } from './limits-store';
 import { serviceById } from './service';
 
 const PACE: Record<Pace, { label: string; icon: string; title: string }> = {
-  ahead: { label: 'Ahead of pace', icon: '▲', title: 'Used faster than the window is passing: it may run out before it resets' },
-  on: { label: 'On pace', icon: '●', title: 'Used about as fast as the window is passing' },
-  under: { label: 'Under pace', icon: '▼', title: 'Used slower than the window is passing: there is room to spare' },
+  spare: { label: 'Room to spare', icon: '▲', title: 'More is left than even use would leave' },
+  on: { label: 'On pace', icon: '●', title: 'Lasts about until the reset at this rate' },
+  slight: { label: 'Slightly below pace', icon: '▼', title: 'A little less is left than even use would leave' },
+  below: { label: 'Below pace', icon: '▼', title: 'Likely to run out before the reset at this rate' },
+  far: { label: 'Far below pace', icon: '▼', title: 'Likely to run out long before the reset at this rate' },
 };
 
 /** Subscriptions people know by the tool's name, not by the company whose models it runs. */
@@ -28,20 +30,21 @@ function windowHtml(w: LimitWindow, stale: boolean, now: number): string {
   const name = w.tier && !w.label.toLowerCase().includes(w.tier.toLowerCase()) ? `${w.label} · ${w.tier}` : w.label;
   if (r.rolledOver) {
     return `<li class="lim-w"><div class="lim-top"><span>${esc(name)}</span></div>
-      <div class="lim-bar"></div><div class="lim-sub"><span>Reset. Waiting for a new reading.</span></div></li>`;
+      <div class="lim-sub"><span>Reset. Waiting for a new reading.</span></div></li>`;
   }
-  const used = `${Math.round(w.used_percent)}%`;
-  const level = r.full ? 'full' : r.pace ?? 'plain';
-  const note = r.full ? '<b class="lim-pace full">✕ Limit reached</b>'
-    : r.pace ? `<b class="lim-pace ${r.pace}" title="${PACE[r.pace].title}">${PACE[r.pace].icon} ${PACE[r.pace].label}</b>` : '';
+  const left = percentLeft(r.left);
+  const out = r.left === 0;
+  const level = out ? 'out' : r.pace ?? '';
+  const note = out ? '<b class="lim-pace out"><i>✕</i> Limit reached</b>'
+    : r.pace ? `<b class="lim-pace ${r.pace}" title="${PACE[r.pace].title}"><i>${PACE[r.pace].icon}</i> ${PACE[r.pace].label}</b>` : '';
   const timing = [
     r.resetsIn !== null && w.resets_at ? `Resets ${esc(resetTime(w.resets_at, now))} · in ${countdown(r.resetsIn)}` : '',
     r.timeLeft !== null ? `${Math.round(r.timeLeft)}% of time left` : '',
   ].filter(Boolean);
   return `<li class="lim-w">
-    <div class="lim-top"><span>${esc(name)}</span><span class="lim-used"><b>${used}</b> used</span></div>
-    <div class="lim-bar ${level}" role="meter" aria-label="${esc(name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(w.used_percent))}" aria-valuetext="${used} used">
-      <i style="width:${Math.min(100, w.used_percent)}%"></i>${r.even !== null && !r.full ? `<u style="left:${r.even.toFixed(1)}%" title="Where even use would be by now"></u>` : ''}
+    <div class="lim-top"><span>${esc(name)}</span><span class="lim-left"><b>${esc(left)}</b> left</span></div>
+    <div class="lim-bar ${level}" role="meter" aria-label="${esc(name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(r.left)}" aria-valuetext="${esc(left)} left">
+      <i style="width:${r.left}%"></i>${r.even !== null && !out ? `<u style="left:${r.even.toFixed(1)}%" title="What even use would have left by now"></u>` : ''}
     </div>
     <div class="lim-sub">${timing.map((t) => `<span>${t}</span>`).join('')}${note}</div>
   </li>`;

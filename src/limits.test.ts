@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countdown, isStale, parseAccount, readWindow, STALE_MS, type LimitWindow } from './limits';
+import { countdown, isStale, parseAccount, percentLeft, readWindow, STALE_MS, type LimitWindow } from './limits';
 
 const now = Date.parse('2026-06-01T12:00:00Z');
 const DAY = 86_400_000;
@@ -9,18 +9,23 @@ const week = (used: number, daysLeft: number | null, overrides: Partial<LimitWin
 });
 
 describe('reading a window', () => {
-  it.each([[56, 'ahead'], [55, 'on'], [45, 'on'], [44, 'under']] as const)('calls %i%% used at half time %s pace', (used, pace) => {
-    expect(readWindow(week(used, 3.5), false, now)).toMatchObject({ even: 50, timeLeft: 50, pace, full: false });
+  it.each([
+    [44, 'spare'], [45, 'on'], [55, 'on'], [56, 'slight'], [62, 'slight'], [63, 'below'], [75, 'below'], [76, 'far'], [100, 'far'],
+  ] as const)('calls %i%% used at half time %s', (used, pace) => {
+    expect(readWindow(week(used, 3.5), false, now)).toMatchObject({ even: 50, timeLeft: 50, left: 100 - used, pace });
   });
 
-  it('is full at 100% and beyond', () => {
-    expect(readWindow(week(99.9, 1), false, now).full).toBe(false);
-    expect(readWindow(week(100, 1), false, now).full).toBe(true);
-    expect(readWindow(week(130, 1), false, now).full).toBe(true);
+  it('judges a shortfall by what should be left, so a nearly spent limit is far below pace late in the window too', () => {
+    expect(readWindow(week(98, 1.4), false, now).pace).toBe('far');
+    expect(readWindow(week(98, 0.1), false, now).pace).toBe('on');
+  });
+
+  it('has nothing left at 100% and beyond, and something just before', () => {
+    expect([99.9, 100, 130].map((used) => percentLeft(readWindow(week(used, 1), false, now).left))).toEqual(['<1%', '0%', '0%']);
   });
 
   it('drops the old figure once the window has reset', () => {
-    expect(readWindow(week(100, 0), false, now)).toMatchObject({ rolledOver: true, full: false, pace: null });
+    expect(readWindow(week(100, 0), false, now)).toMatchObject({ rolledOver: true, pace: null });
     expect(readWindow(week(100, -1), false, now).rolledOver).toBe(true);
   });
 
@@ -31,7 +36,7 @@ describe('reading a window', () => {
   });
 
   it('never shows more than the whole window left when the clocks disagree', () => {
-    expect(readWindow(week(0, 7.1), false, now)).toMatchObject({ timeLeft: 100, even: 0 });
+    expect(readWindow(week(0, 7.1), false, now)).toMatchObject({ timeLeft: 100, even: 100 });
   });
 });
 

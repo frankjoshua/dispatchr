@@ -8,6 +8,8 @@
   --ok: #4dff9a;
   --warn: #ffb547;
   --bad: #ff4d6a;
+  --slight: #ffe14a;
+  --below: #ff9130;
   --money: #e8d9a8;
   --head: #9fc3ff;
   --soft: #a3b8d2;
@@ -727,17 +729,20 @@ body[data-view='limits'] #limits { display: block; }
 .lim-acct h3 small { margin-left: 4px; font: 600 11px var(--sans); color: var(--soft); }
 .lim-w { list-style: none; margin-top: 14px; }
 .lim-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--soft); }
-.lim-used { flex: none; }
-.lim-used b { font: 700 17px var(--display); color: var(--txt); font-variant-numeric: tabular-nums; }
-.lim-bar { position: relative; height: 12px; margin: 5px 0 6px; border-radius: 999px; background: var(--track); box-shadow: inset 0 0 0 1px var(--line); --lv: var(--ok); }
-.lim-bar.ahead { --lv: var(--warn); }
-.lim-bar.full { --lv: var(--bad); }
+.lim-left { flex: none; }
+.lim-left b { font: 700 17px var(--display); color: var(--txt); font-variant-numeric: tabular-nums; }
+.lim-bar { position: relative; height: 12px; margin: 5px 0 6px; border-radius: 999px; background: var(--track); box-shadow: inset 0 0 0 1px var(--line); }
+.lim-bar, .lim-pace { --lv: var(--pane); }
+.lim-w :is(.spare, .on) { --lv: var(--ok); }
+.lim-w .slight { --lv: var(--slight); }
+.lim-w .below { --lv: var(--below); }
+.lim-w :is(.far, .out) { --lv: var(--bad); }
+.lim-bar.out { background: color-mix(in srgb, var(--bad) 18%, transparent); box-shadow: inset 0 0 0 1px var(--bad); }
 .lim-bar i { display: block; height: 100%; border-radius: inherit; background: var(--lv); }
 .lim-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--txt); }
 .lim-sub { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .lim-pace { margin-left: auto; font-weight: 600; color: var(--soft); white-space: nowrap; }
-.lim-pace.ahead { color: var(--warn); }
-.lim-pace.full { color: var(--bad); }
+.lim-pace i { font-style: normal; color: var(--lv); }
 .lim-acct .lim-note { margin-top: 10px; font-size: 12px; color: var(--soft); }
 .lim-acct footer { display: flex; gap: 12px; margin-top: 12px; }
 .lim-acct footer span:last-child { margin-left: auto; }

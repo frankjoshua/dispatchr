@@ -97,8 +97,8 @@ The names for the parts of dispatchr, so people and code say the same thing. Use
   the same configurable urgency and display choices as an artifact badge: quiet shows only up close.
   **Upcoming** is the chronological view; stale or missing evidence leaves its next run unconfirmed.
 - **Limits** — each AI subscription signed in on a computer you have access to: its **windows** (a 5-hour
-  or 7-day allowance), how much is used and when each resets. **Pace** compares use with the time gone:
-  **ahead** uses it up early, **under** leaves room. The line on a bar marks even use.
+  or 7-day allowance), how much is left and when each resets. **Pace** compares what is left with the time left:
+  **room to spare**, **on pace**, or **slightly**, plainly or **far below pace**. The line on a bar marks even use.
 
 ## Around the map
 

@@ -244,9 +244,10 @@ What every part of dispatchr shows and does. [GLOSSARY.md](../GLOSSARY.md) names
   `agent_changed`. Lists remain separate for agents sharing a workspace. dispatchr neither fetches
   nor embeds content; only absolute http(s) URLs are opened, and their targets decide access.
 - **Limits.** The right-panel and phone tab shows each AI subscription rostr reports, by provider: plan,
-  masked account, and a bar per window with the share used, the time it resets and the share of time
-  left. The line on the bar is where even use would be; amber is ahead of it, red has run out. Saved
-  resets, signed-out accounts and the age of each reading show too. A reading over 30 minutes old makes
+  masked account, and a bar per window that starts full and drains, with the share left, the time it resets and the share
+  of time left. The line on the bar is what even use would have left. The colour is your pace: green is on
+  pace or has room to spare, yellow is slightly below, orange below, red far below or run out; blue makes
+  no claim. Saved resets, signed-out accounts and the age of each reading show too. A reading over 30 minutes old makes
   no claim about pace. Limits come from computers you own or have a grant on, and only from those
   set up to read them.
 - **Upcoming.** The right-panel and phone tab lists rostr's independent, space-owned schedule inventory,

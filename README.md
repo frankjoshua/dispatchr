@@ -113,7 +113,7 @@ In short:
   (done, blocked or carrying an alarm badge) come first. Below them are folding Working, Snoozed and
   Settled shelves. Click a row to open the agent and fly to it.
 - **Panels.** The inbox on the left; the units list, Spend, Upcoming (rostr's schedule inventory)
-  and Limits (how much of each AI subscription is used, and when it resets) on the right; tabs on a phone.
+  and Limits (how much of each AI subscription is left, and when it resets) on the right; tabs on a phone.
 - **Themes.** Neon city, Farm, Lab and Cubicles: the same data, drawn by a different painter.
 - **Model characters.** In ⚙ → Model characters…, preview and assign any of eight characters to
   model names or wildcard patterns. Unrecognized models get a consistent character by tier or family.

@@ -57,7 +57,7 @@ function demoLimits(now: number): LimitAccount[] {
   const account = { observed_at: iso(now - 2 * MINUTE), nodes: [{ id: 'workstation', name: 'workstation' }] };
   return [
     { ...account, id: 'claude', provider: 'anthropic', label: 's…@example.com', plan: 'Max 20x', state: 'ok', resets_available: 2, windows: [
-      { id: '5h', label: '5 hour', tier: null, used_percent: 72, duration_ms: 5 * HOUR, resets_at: iso(now + 2.2 * HOUR) },
+      { id: '5h', label: '5 hour', tier: null, used_percent: 62, duration_ms: 5 * HOUR, resets_at: iso(now + 2.2 * HOUR) },
       { id: '7d', label: '7 day', tier: null, used_percent: 31, duration_ms: 7 * day, resets_at: iso(now + 3.4 * day) },
     ] },
     { ...account, id: 'gemini', provider: 'google-antigravity', label: 's…@example.com', plan: null, state: 'signed_out', resets_available: null, windows: [] },

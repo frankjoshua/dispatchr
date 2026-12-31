@@ -29,8 +29,11 @@ export interface LimitAccount {
 
 /** Computers read limits every few minutes; past this a reading no longer says how use is pacing. */
 export const STALE_MS = 30 * 60_000;
-/** Points of use either side of even use that still count as on pace. */
+/** Points either side of even use that still count as on pace. */
 const PACE_SLACK = 5;
+/** Below pace: what is left as a share of what even use would have left. From SLIGHT up is slightly below, under FAR is far below. */
+const SLIGHT = 0.75;
+const FAR = 0.5;
 
 const time = (v: unknown) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);
 
@@ -61,15 +64,17 @@ export function parseAccount(raw: unknown): LimitAccount | null {
   };
 }
 
-export type Pace = 'ahead' | 'on' | 'under';
+/** What is left against the time left, from room to spare to likely to run out long before the reset. */
+export type Pace = 'spare' | 'on' | 'slight' | 'below' | 'far';
 
 export interface WindowReading {
   /** The window reset after it was last read, so its figure belongs to the previous one. */
   rolledOver: boolean;
-  full: boolean;
+  /** Share of the limit still unused, 0 to 100. */
+  left: number;
   /** Share of the window still to run, 0 to 100. */
   timeLeft: number | null;
-  /** Where even use would stand by now, 0 to 100; null when the reading is too old to compare. */
+  /** What even use would have left by now, 0 to 100; null when the reading is too old to compare. */
   even: number | null;
   pace: Pace | null;
   /** Milliseconds until it resets. */
@@ -78,17 +83,25 @@ export interface WindowReading {
 
 export const isStale = (account: Pick<LimitAccount, 'observed_at'>, now: number) => now - Date.parse(account.observed_at) > STALE_MS;
 
-export function readWindow(w: LimitWindow, stale: boolean, now: number): WindowReading {
-  const left = w.resets_at === null ? null : Date.parse(w.resets_at) - now;
-  if (left !== null && left <= 0) return { rolledOver: true, full: false, timeLeft: null, even: null, pace: null, resetsIn: null };
-  const timeLeft = left === null || w.duration_ms === null ? null : Math.min(100, (left / w.duration_ms) * 100);
-  const even = timeLeft === null || stale ? null : 100 - timeLeft;
-  const gap = even === null ? 0 : w.used_percent - even;
-  return {
-    rolledOver: false, full: w.used_percent >= 100, timeLeft, even, resetsIn: left,
-    pace: even === null ? null : gap > PACE_SLACK ? 'ahead' : gap < -PACE_SLACK ? 'under' : 'on',
-  };
+function paceOf(left: number, even: number): Pace {
+  const gap = left - even;
+  if (gap > PACE_SLACK) return 'spare';
+  if (gap >= -PACE_SLACK) return 'on';
+  const share = left / even;
+  return share >= SLIGHT ? 'slight' : share >= FAR ? 'below' : 'far';
 }
+
+export function readWindow(w: LimitWindow, stale: boolean, now: number): WindowReading {
+  const resetsIn = w.resets_at === null ? null : Date.parse(w.resets_at) - now;
+  if (resetsIn !== null && resetsIn <= 0) return { rolledOver: true, left: 100, timeLeft: null, even: null, pace: null, resetsIn: null };
+  const timeLeft = resetsIn === null || w.duration_ms === null ? null : Math.min(100, (resetsIn / w.duration_ms) * 100);
+  const even = stale ? null : timeLeft;
+  const left = Math.max(0, 100 - w.used_percent);
+  return { rolledOver: false, left, timeLeft, even, resetsIn, pace: even === null ? null : paceOf(left, even) };
+}
+
+/** A share left as text; the last bit never rounds down to nothing. */
+export const percentLeft = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.round(left)}%`);
 
 /** The two largest units: `4d 8h`, `2h 14m`, `12m`. */
 export function countdown(ms: number): string {
